@@ -2,13 +2,14 @@
 title: Decisions - NetStateData Systems - Core
 visibility: public
 verified: false
-updated: 2026-12-03
+updated: 2026-12-04
 ---
 
 # Decisions
 
 | Date | Decision | Source |
 |---|---|---|
+| 2026-12-04 | The rule is reworded: a person stays in the loop and decides, and may choose to let Core run a fix they have approved. Nothing runs without that approval. Until a runner is designed and built, an approved fix is still run by hand; the runner's design is the next autonomy topic (updates the 2026-10-26 run-by-hand decision) | Jason |
 | 2026-12-03 | **Hosted models go through LiteLLM**, not a home-built harness: open source (MIT), widely used, one OpenAI-style API for every provider. It runs in the Egress Gatekeeper slot (`agt-white-egress`, the only container on `core-egress`), **off by default**. Because LiteLLM has had supply-chain incidents, `-Action Gateway` pulls one exact version, verifies the release signature (cosign) and pins the image by digest. The local model stays the default and is asked directly, so it works with the gateway off or down. Hosted questions are redacted by default (host names and addresses swapped for placeholders), get no tools, and each call is audited (`model.hosted-call`). Provider keys live only in the gateway. Manifest version 16. Built and tested with stand-ins; not yet run against the real LiteLLM container | Jason chose LiteLLM |
 | 2026-10-30 | Walking the Technical Reference section by section: context files (Overview, Framework Spec, Decisions, Open Items) are updated along the way; the Technical Reference is NOT edited per-section but regenerated at the end as the revised deliverable (md + docx) | Jason |
 | 2026-10-30 | Convention: every new idea is captured now (as a pillar / open item) and built later; anything not yet built is marked **[planned]** in the documents | Jason |

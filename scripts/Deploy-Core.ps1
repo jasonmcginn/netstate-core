@@ -1291,12 +1291,21 @@ function Get-NetworkSubnet([string]$Name) {
 }
 function Test-Image([string]$Image) { return ((Invoke-Docker @('image', 'inspect', $Image) -Quiet).Code -eq 0) }
 function Invoke-Build([object[]]$Items) {
+    $total = @($Items).Count; $n = 0
     foreach ($p in $Items) {
-        Write-Host "  Building $($p.Image) from images\$($p.Build) (base $($imgDef['base']))..."
+        $n++
+        $slow = ($p.Build -eq 'core-models')
+        # A progress bar across the images (one step per image), plus a numbered line that stays on screen.
+        Write-Progress -Activity 'Building Core images' -Status "Image $n of $total : $($p.Build)$(if ($slow) { ' (downloads the AI model, the slow one)' })" -PercentComplete ([int](100 * ($n - 1) / $total))
+        Write-Host "  [$n/$total] Building $($p.Image) from images\$($p.Build) (base $($imgDef['base']))..."
+        if ($slow) { Write-Host '  This image downloads the AI model as it builds, so it can sit here for several minutes with no output. Leave it running.' -ForegroundColor Yellow }
+        $started = Get-Date
         $r = Invoke-Docker @('build', '-q', '-f', (Get-DockerfilePath $p.Build), '--build-arg', "BASE=$($imgDef['base'])", '-t', $p.Image, $BuildRoot) -Quiet
-        if ($r.Code -ne 0) { Write-Host $r.Out; Write-Host "  Build of $($p.Image) failed." -ForegroundColor Red; return $false }
-        Write-Host "  Built $($p.Image)" -ForegroundColor Green
+        if ($r.Code -ne 0) { Write-Progress -Activity 'Building Core images' -Completed; Write-Host $r.Out; Write-Host "  Build of $($p.Image) failed." -ForegroundColor Red; return $false }
+        $took = (Get-Date) - $started
+        Write-Host ("  Built $($p.Image) ({0}m {1:00}s)" -f [int][math]::Floor($took.TotalMinutes), $took.Seconds) -ForegroundColor Green
     }
+    Write-Progress -Activity 'Building Core images' -Completed
     return $true
 }
 

@@ -126,7 +126,7 @@ if ((Invoke-Docker @('info', '--format', '{{.ServerVersion}}')).Code -ne 0) { Wr
 if (-not (Test-Path -LiteralPath $ManifestPath)) { Write-Host "  No manifest at $ManifestPath. Run Deploy-Core.ps1 first." -ForegroundColor Red; exit 2 }
 
 $m = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Yaml
-if ([int]$m['manifest_version'] -ne 9) { Write-Host '  This test needs a version 9 manifest: run .\scripts\Deploy-Core.ps1 once (it upgrades yours in place).' -ForegroundColor Red; exit 2 }
+if ([int]$m['manifest_version'] -ne 16) { Write-Host "  This test needs a version 16 manifest and yours is version $($m['manifest_version']): run .\scripts\Deploy-Core.ps1 once (it upgrades an older one in place)." -ForegroundColor Red; exit 2 }
 $fwName = [string]$m['rules']['firewall_container']
 $consoleName = [string]$m['rules']['console_container']
 $proxyName = [string]$m['rules']['docker_proxy_container']

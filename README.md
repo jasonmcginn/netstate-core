@@ -120,9 +120,16 @@ Planned: encrypted intra-service transport (mTLS); see [`docs/`](docs/) for the 
 
 > **Requirements:** Docker with Compose v2 (Docker Desktop on Windows/macOS, Docker Engine on Linux)
 > and PowerShell (built into Windows; [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/installing-powershell)
-> on Linux/macOS). About 10 GB of RAM for Docker with the model runtime on, 3 GB without it.
+> on Linux/macOS). Docker needs about 13 GB of memory for the default setup (the model runtime is 6 GB of that), so plan
+> on a machine with 16 GB or more. On Windows, Docker gets half the machine's memory by default:
+> `scripts\Install-Prerequisites.ps1` offers to raise that on a 16 GB PC.
 > An NVIDIA GPU is optional: setup asks, and the model runs on the CPU if you say no. AMD cards run on
 > the CPU for now.
+
+**Fresh Windows machine?** `scripts\Install-Prerequisites.ps1` installs Git and Docker Desktop with
+winget, repairs winget first if it is missing, and refreshes PATH so `git` works in the same window.
+It needs Windows 10 22H2 or Windows 11 and a PowerShell window run as Administrator, and it skips
+anything already installed.
 
 Core is deployed from one manifest by one script. It creates the segments, generates the firewall
 rules and the compose file, sets up the console sign-in, and starts everything.
@@ -146,6 +153,17 @@ rules and the compose file, sets up the console sign-in, and starts everything.
 Then open **http://127.0.0.1:8080**. (Port taken? Add `-Port 9090` to `Init` or `Up`; it is saved in your manifest.) The first `Up` creates a sign-in for that machine (user `CoreAdmin`,
 a random password) and the page fills it in, so you can choose **Sign in** straight away. That is demo
 mode: `-Action Login` (or `./core.sh login`) sets your own sign-in and turns it off. `Down` (or `./core.sh down`) stops it; your data stays.
+
+**Start over with clean data.** To test again from nothing, stop Core, delete its data folder and start it.
+This clears the findings, incidents, proposals, baseline, logs and audit record. The images are kept, so
+nothing is downloaded or rebuilt, and your sign-in stays. The folder is `data` inside the repo unless you
+chose another one at `Init`.
+
+```powershell
+.\scripts\Deploy-Core.ps1 -Action Down
+Remove-Item -Recurse -Force .\data
+.\scripts\Deploy-Core.ps1 -Action Up
+```
 
 The orchestrator's model (`qwen2.5:1.5b`) is built into the `core-models` image, so "Talk to Core" works
 with no download step and Core stays offline. To use a different one, fetch it with
