@@ -1,0 +1,4 @@
+# Shell scripts and image files run inside Linux containers: keep LF endings on Windows
+images/** text eol=lf
+*.sh text eol=lf
+compose/fw-rules.v4 text eol=lf

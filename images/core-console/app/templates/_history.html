@@ -1,0 +1,13 @@
+{% if not hist[1] %}<div class="notice warn">No deploy history file yet.</div>{% endif %}
+<table class="t">
+  <tbody>
+  {% for h in hist[0] %}
+  <tr>
+    <td class="mono small">{{ h.time }}</td>
+    <td><b>{{ h.action }}</b></td>
+    <td><span class="pill {{ h.level }}">{{ h.result }}</span></td>
+    <td class="small muted">{{ h.detail }}</td>
+  </tr>
+  {% else %}<tr><td class="muted">Nothing yet.</td></tr>{% endfor %}
+  </tbody>
+</table>

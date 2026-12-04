@@ -1,0 +1,29 @@
+{# The allowed / dropped tags. Give "to" (a query string naming the node, peer or port) and
+   each tag opens the firewall log showing exactly the lines it counted. #}
+{% macro counts(a, d, to="") %}{% if a %}{% if to %}<a class="pill ok tag-link" href="/log/firewall?sev=allow&amp;{{ to }}" title="Show these {{ a }} allowed lines">{{ a }} allowed</a>{% else %}<span class="pill ok">{{ a }} allowed</span>{% endif %}{% endif %}{% if d %} {% if to %}<a class="pill bad tag-link" href="/log/firewall?sev=drop&amp;{{ to }}" title="Show these {{ d }} dropped lines">{{ d }} dropped</a>{% else %}<span class="pill bad">{{ d }} dropped</span>{% endif %}{% endif %}{% if not a and not d %}<span class="muted">-</span>{% endif %}{% endmacro %}
+{% macro sev(s, to="") %}{% if to and s %}<a class="pill {{ 'bad' if s == 'high' else ('warn' if s == 'medium' else 'off') }} tag-link" href="{{ to }}&amp;sev={{ s }}" title="Show every {{ s }} one for this node">{{ s }}</a>{% else %}<span class="pill {{ 'bad' if s == 'high' else ('warn' if s == 'medium' else 'off') }}">{{ s or '-' }}</span>{% endif %}{% endmacro %}
+{% macro review_tag(e) %}{% if e.review %}<span class="pill {{ e.review.level }}" title="{{ e.review.title }}">{{ e.review.label }}</span>{% else %}<span class="muted small">-</span>{% endif %}{% endmacro %}
+{% macro rules_table(rules, empty) %}
+  {% if rules %}
+  <table class="t">
+    <thead><tr><th>From</th><th>To</th><th>Allowed</th><th>Why</th></tr></thead>
+    <tbody>{% for r in rules %}<tr><td class="mono">{{ endlink(r.from) }}</td><td class="mono">{{ endlink(r.to) }}</td>
+      <td class="mono">{% if r.ports %}{% for p in r.ports %}{{ portlink(r.protocol, p) }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}{{ r.protocol }}{% endif %}</td>
+      <td class="small muted">{{ r.why }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<div class="muted">{{ empty }}</div>{% endif %}
+{% endmacro %}
+{% macro lines_table(lines, total) %}
+  {% if lines %}
+  <table class="t">
+    <thead><tr><th>Time</th><th></th><th>From</th><th>To</th><th>What</th><th>Looked at</th><th></th></tr></thead>
+    <tbody>{% for e in lines %}<tr>
+      <td class="mono small"><a class="rec-link" href="/fwline/{{ e.line }}" title="Open this line">{{ e.time }}</a></td>
+      <td><span class="pill {{ 'ok' if e.kind == 'allow' else 'bad' }}">{{ e.kind }}</span></td>
+      <td class="mono small">{{ nodelink(e.src, e.src_name) }}</td><td class="mono small">{{ nodelink(e.dst, e.dst_name) }}</td>
+      <td class="mono small">{{ portlink(e.proto, e.port, (e.proto ~ ' ' ~ e.port)|trim) }}</td>
+      <td>{{ review_tag(e) }}</td><td><a class="btn small-btn" href="/investigate/{{ e.line }}">Investigate</a></td></tr>{% endfor %}</tbody>
+  </table>
+  {% if total > lines|length %}<p class="small muted">Showing the latest {{ lines|length }} of {{ total }} lines.</p>{% endif %}
+  {% else %}<div class="muted">The firewall has logged nothing here.</div>{% endif %}
+{% endmacro %}

@@ -1,0 +1,100 @@
+# Core's open items, shown in the console's "Open items" panel.
+# One list per area. status: done | open (to do or to decide) | planned (captured, not started).
+# Edit this file and rebuild the console image to change what the panel shows.
+# The long-form record, with dates and reasons, is docs/Open Items.md and docs/Decisions.md.
+groups:
+  - name: Network and firewall
+    items:
+      - { status: done,    text: "Self-contained segments on one address block: management, LAN, DMZ and the console's front leg" }
+      - { status: done,    text: "core-fw: default deny, every packet logged, rules generated from the manifest and reloaded at every start" }
+      - { status: done,    text: "No way out: internal segments have no host gateway, and the console drops its own default route" }
+      - { status: done,    text: "Network proof: Test-CoreNetwork checks every allow rule works and everything else is dropped" }
+      - { status: open,    text: "Confirm Docker's built-in DNS cannot be used as a leak channel" }
+      - { status: open,    text: "Model gateway (LiteLLM) in the Egress Gatekeeper slot, off by default, pinned by digest and signature-checked: built; needs its first real run with a hosted model" }
+      - { status: planned, text: "Gateway budget, alerts and an egress log panel" }
+
+  - name: Console
+    items:
+      - { status: done,    text: "Sign-in with lockout, signed sessions and strict security headers" }
+      - { status: done,    text: "Demo sign-in generated for each machine and filled in on the sign-in page" }
+      - { status: done,    text: "Live panels: containers, firewall, findings, incidents, proposals, briefs, audit, baseline, deploy history" }
+      - { status: done,    text: "Approve, Reject and Mark run, each recorded through the Audit Logger" }
+      - { status: done,    text: "Talk to Core chat panel" }
+      - { status: done,    text: "Chat model picker: the local model by default; hosted models are redacted, get no tools, and every call is audited" }
+      - { status: done,    text: "Every form shows a working state and blocks a second submit" }
+      - { status: done,    text: "Console port can be chosen (-Port)" }
+      - { status: done,    text: "Open items panel (this list)" }
+      - { status: open,    text: "Panels for team reports, the egress log and backup health" }
+      - { status: planned, text: "Remote access to the console (local only today)" }
+
+  - name: Agents and the loop
+    items:
+      - { status: done,    text: "Blue Monitor: detects port scans, host sweeps and repeated drops from the firewall log" }
+      - { status: done,    text: "Blue Triage: correlates findings, rates them and routes incidents" }
+      - { status: done,    text: "Exposure assessment: danger and risk rated separately for a leaking port" }
+      - { status: done,    text: "Red Baseline Watcher: an accepted baseline per host, and drift from it" }
+      - { status: done,    text: "Yellow Health Checker: service up or down, confirmed before it raises a finding" }
+      - { status: done,    text: "Yellow Remediation Proposer: turns a runbook into a proposal with an undo" }
+      - { status: done,    text: "White Policy Checker: gates every proposal before it can be approved" }
+      - { status: done,    text: "White Decision Briefer: one plain-language brief per proposal" }
+      - { status: done,    text: "White Audit Logger: one hash-chained record of everything" }
+      - { status: open,    text: "Health Checker ping checks (ICMP liveness)" }
+      - { status: open,    text: "Model judgment in the Monitor and Triage, on top of the rules" }
+      - { status: open,    text: "Model-written prose for decision briefs" }
+      - { status: open,    text: "Decide on agent autonomy beyond \"agents propose, a person acts\"" }
+      - { status: planned, text: "Backup Sentinel" }
+      - { status: planned, text: "Offensive Red exercises in the opt-in red profile" }
+      - { status: planned, text: "Wave 2 agents: vulnerability scanner, config drift detector, network watcher" }
+      - { status: planned, text: "Purple team review" }
+
+  - name: Orchestrator and model
+    items:
+      - { status: done,    text: "Swappable orchestrator behind a two-route contract" }
+      - { status: done,    text: "Core's own engine, calling a local model over the OpenAI-compatible API" }
+      - { status: done,    text: "Read-only tools over live state: status, incidents, findings, proposals, baseline" }
+      - { status: done,    text: "Model runtime on an NVIDIA GPU or the CPU" }
+      - { status: done,    text: "Model built into the core-models image, so nothing is downloaded at run time" }
+      - { status: open,    text: "Engine v2.1: tools that call the agents' function servers, and drafting (never running) a proposal" }
+      - { status: open,    text: "Measure tool-call reliability and choose a stronger default model" }
+      - { status: open,    text: "Wrap the function servers as MCP" }
+      - { status: planned, text: "Typed decisions with a confidence, escalating to the person below a threshold" }
+      - { status: planned, text: "AMD GPU support on Linux" }
+
+  - name: Deployment and packaging
+    items:
+      - { status: done,    text: "One manifest drives everything: the .env, compose file and firewall rules are generated" }
+      - { status: done,    text: "In-place manifest upgrades that keep every setting" }
+      - { status: done,    text: "First-run setup with defaults, including GPU or CPU" }
+      - { status: done,    text: "core.sh wrapper for Linux and macOS (PowerShell 7)" }
+      - { status: done,    text: "Image build workflow for GitHub Container Registry, and a helper that pulls prebuilt images" }
+      - { status: open,    text: "Publish the first image release and verify the pull path" }
+      - { status: open,    text: "Full start-to-finish test on Linux and macOS" }
+      - { status: open,    text: "A first run that asks no questions" }
+      - { status: open,    text: "Pin base images by digest" }
+      - { status: planned, text: "Deploy out: push validated services and rules to a target network" }
+      - { status: planned, text: "Run on real hardware with real network interfaces" }
+
+  - name: Security hardening
+    items:
+      - { status: done,    text: "Least privilege per container: capabilities dropped, non-root, read-only root filesystem" }
+      - { status: done,    text: "Only one container touches the Docker socket, read-only and filtered" }
+      - { status: done,    text: "Only the console publishes a port, on 127.0.0.1" }
+      - { status: done,    text: "Tamper-evident, hash-chained records, verified by the console" }
+      - { status: done,    text: "No secrets or machine-specific settings in the repository" }
+      - { status: open,    text: "Every container verifies its state before reporting healthy, and refuses to start on bad data (partly built)" }
+      - { status: planned, text: "Encrypted transport between services (mutual TLS) and HTTPS for the console" }
+
+  - name: Data and knowledge
+    items:
+      - { status: done,    text: "All state in one data folder that moves with one setting" }
+      - { status: open,    text: "Baseline capture as a guided, decided snapshot" }
+      - { status: open,    text: "Knowledge base store (to design)" }
+      - { status: planned, text: "Backups as a health state shown in the console" }
+
+  - name: Planned directions
+    items:
+      - { status: planned, text: "Build-and-validate environment: prove services and rules here before they go live" }
+      - { status: planned, text: "Extensions that plug Core into real event and log sources" }
+      - { status: planned, text: "Inline security gateway for a device, on its own device plane" }
+      - { status: planned, text: "ESP32 wireless front end for the gateway" }
+      - { status: planned, text: "Agent training from the audit log: evaluation harness, rule tuning, local dataset, Red/Blue curriculum" }

@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% import "_netmacros.html" as nm %}
+{% block title %}Firewall line {{ n }} · Core Console{% endblock %}
+{% block body %}
+{% include "_top.html" %}
+<main class="wrap">
+  <p class="crumbs"><a href="/">&larr; Dashboard</a> · <a href="/log/firewall">All firewall lines</a></p>
+  {% if not fl %}<section class="card"><div class="notice warn">Line {{ n }} is not in the firewall log (the log may have been restarted).</div></section>{% else %}
+  {% set e = fl.rec %}
+  <section class="agent-head card">
+    <div class="agent-title"><h1>Firewall line {{ e.line }}</h1><span class="pill {{ 'ok' if e.kind == 'allow' else 'bad' }}">{{ 'allowed' if e.kind == 'allow' else 'dropped' }}</span></div>
+    <p class="agent-role">{{ nodelink(e.src, e.src_name) }} &rarr; {{ nodelink(e.dst, e.dst_name) }} on {{ portlink(e.proto, e.port, (e.proto ~ ' ' ~ e.port)|trim) }}</p>
+    <div class="agent-facts small muted"><span>When: <b class="mono">{{ e.time }}</b></span><span>Looked at: {{ nm.review_tag(e) }}</span></div>
+    <p><a class="btn approve" href="/investigate/{{ e.line }}">Investigate this traffic</a> <span class="small muted">a full report with a recommended action to review</span></p>
+  </section>
+  <div class="grid">
+    <section class="card span2">
+      <h2>Why <small>the rule behind this line</small></h2>
+      {% if fl.rule %}
+        <p>{% if e.kind == 'allow' %}Allowed by{% else %}A rule covers this traffic, but the firewall logged a drop:{% endif %} allow rule {{ fl.rule.n }}.</p>
+        {{ nm.rules_table([fl.rule], "") }}
+      {% else %}
+        <p>{% if e.kind == 'drop' %}Dropped because no allow rule covers it. The firewall is default-deny: traffic passes only when a rule names it.{% else %}No current rule covers this line; the rules may have changed since it was logged.{% endif %}</p>
+      {% endif %}
+    </section>
+    <section class="card">
+      <h2>What the line says</h2>
+      <table class="t kv"><tbody>
+        <tr><th>From</th><td class="mono">{{ nodelink(e.src, e.src_name) }}{% if fl.src_segment %} <span class="muted small">on</span> <a class="node-link" href="/segment/{{ fl.src_segment }}">{{ fl.src_segment }}</a>{% endif %}</td></tr>
+        <tr><th>To</th><td class="mono">{{ nodelink(e.dst, e.dst_name) }}{% if fl.dst_segment %} <span class="muted small">on</span> <a class="node-link" href="/segment/{{ fl.dst_segment }}">{{ fl.dst_segment }}</a>{% endif %}</td></tr>
+        <tr><th>Protocol and port</th><td class="mono">{{ portlink(e.proto, e.port, (e.proto ~ ' ' ~ e.port)|trim) }}</td></tr>
+        {% for k, v in fl.fields.items() %}{% if k in ('IN', 'OUT', 'SPT', 'TYPE') and v %}<tr><th>{{ {'IN': 'Arrived on interface', 'OUT': 'Left on interface', 'SPT': 'Source port', 'TYPE': 'ICMP type'}[k] }}</th><td class="mono">{{ v }}</td></tr>{% endif %}{% endfor %}
+      </tbody></table>
+    </section>
+    <section class="card">
+      <h2>Raw line <small>as the firewall wrote it</small></h2>
+      <pre class="code">{{ e.raw }}</pre>
+      <p class="small muted"><a href="/log/firewall/raw?file=fw.log">Download the whole firewall log</a></p>
+    </section>
+    <section class="card span2">
+      <h2>Around it <small>other lines between these two nodes ({{ fl.pair_total }} in all)</small></h2>
+      <table class="t"><tbody>{% for x in fl.context %}<tr{% if x.line == e.line %} class="here"{% endif %}>
+        <td class="mono small">{% if x.line == e.line %}<b>{{ x.time }}</b>{% else %}<a class="rec-link" href="/fwline/{{ x.line }}">{{ x.time }}</a>{% endif %}</td>
+        <td><span class="pill {{ 'ok' if x.kind == 'allow' else 'bad' }}">{{ x.kind }}</span></td>
+        <td class="mono small">{{ x.src_name or x.src }} &rarr; {{ x.dst_name or x.dst }}</td>
+        <td class="mono small">{{ portlink(x.proto, x.port, (x.proto ~ ' ' ~ x.port)|trim) }}</td></tr>{% endfor %}</tbody></table>
+    </section>
+  </div>
+  {% endif %}
+</main>
+<footer class="foot">core-console {{ version }} · reads Core's state; never acts on systems</footer>
+<script src="/static/console.js"></script>
+{% endblock %}

@@ -1,0 +1,286 @@
+# What each Core container is and does, shown on its page in the console (/agent/<name>).
+# Plain descriptions for a person learning the system. Settings and history on the page are
+# read live from the manifest and the records; only this text is written by hand.
+# runs_on: script | rules | rules, model later | model | service
+agents:
+  agt-red-emulator:
+    title: Baseline Watcher
+    runs_on: script
+    role: Lightly and constantly probes the managed hosts, keeps an accepted baseline of what each one exposes, and raises a finding when that changes.
+    does:
+      - Probes each managed host for a small fixed set of ports, and pings it, on a timer
+      - Raises "baseline-pending" for a host until a person accepts what it exposes as normal
+      - "After that, raises drift: a newly open (\"leaking\") port, a closed port, or a host that stopped answering"
+      - Rates a leaking port high when it is a risky service such as a remote shell, a database or RDP
+    decides: Rules only. The baseline is not what Red guesses is normal; it is the snapshot a person accepted in the console.
+    never:
+      - Logs in, writes to, or exploits a target. It only observes what is reachable
+      - Probes anything outside the managed demo network
+    reads: [The accepted-baseline decisions in the audit log]
+    writes: [Findings, The baseline file (observed and accepted ports per host)]
+
+  agt-blue-monitor:
+    title: Monitor
+    runs_on: rules, model later
+    role: Reads the firewall log and raises a finding when it sees a scan-style pattern.
+    does:
+      - Reads new firewall log lines through the log server, keeping its place so nothing is skipped or read twice
+      - Detects a port scan, a host sweep, and repeated drops from one source
+      - Ignores Red's address, which is a known prober
+    decides: Rules now. A small model is planned for judgment the rules cannot make.
+    never:
+      - Joins the managed network. It sees only logs, so nothing there can reach it
+      - Does anything except raise findings
+    reads: [The firewall log, through core-mcp-logs]
+    writes: [Findings]
+
+  agt-blue-triage:
+    title: Triage
+    runs_on: rules, model later
+    role: Turns raw findings into rated incidents and routes them to the team that should respond.
+    does:
+      - Groups scan findings by source over a time window and rates them (scanning, reconnaissance, intrusion attempt)
+      - Rates each leaking port on two separate axes, danger if abused and risk of abuse, then combines them
+      - Rates a service that stopped answering as a high service-health incident
+      - Routes medium and high incidents to Yellow for a proposed fix
+    decides: Rules now. It raises a new incident only when something is new in the window or its severity rises.
+    never:
+      - Invents a severity a rule cannot justify
+      - Acts on a host
+    reads: [Findings, Firewall-drop and failed-login summaries from core-mcp-logs]
+    writes: [Incidents]
+
+  agt-yellow-health:
+    title: Health Checker
+    runs_on: script
+    role: Checks that the services that should be up are answering, and says so when one stops or recovers.
+    does:
+      - Opens a connection to each service the firewall allows it to reach, on a timer, and records up or down and how long it took
+      - Raises "service-down" only after a couple of failed checks in a row, so a blip does not raise an alarm
+      - Raises "service-recovered" when the service answers again
+    decides: Rules only (a confirm count before raising).
+    never:
+      - Changes a host. It connects and closes
+      - Reaches anything the firewall rules do not allow it
+    reads: [Its list of services to check, built from its firewall rules]
+    writes: [Findings]
+
+  agt-yellow-remediation:
+    title: Remediation Proposer
+    runs_on: rules, model later
+    role: Writes a proposed fix, with its undo, for each incident routed to Yellow.
+    does:
+      - Finds the approved runbook that matches the incident's category
+      - Fills the runbook's steps with the incident's details (source, host, ports, service)
+      - "Writes one proposal per incident: the exact steps, each with its undo, marked reversible when every change has a real undo"
+    decides: Rules only. It quotes runbooks; it does not invent procedures.
+    never:
+      - Runs anything. A proposal is a plan for a person to run by hand
+      - Proposes a step with no undo and calls it reversible
+    reads: [Incidents, Runbooks]
+    writes: [Proposals]
+
+  agt-white-policy:
+    title: Policy Checker
+    runs_on: rules
+    role: Gates every proposal before a person can approve it.
+    does:
+      - Checks a proposal is reversible (every changing step has a real undo)
+      - Checks it was built from an approved runbook
+      - Checks it actually does something
+      - Returns pass or fail and, on a fail, which rule
+    decides: A pure rule check against the policy file. The console re-asks it when you click Approve.
+    never:
+      - Lets a non-reversible or off-policy proposal pass
+      - Changes a proposal
+    reads: [Proposals, The policy file]
+    writes: [Nothing. It answers when asked]
+
+  agt-white-briefer:
+    title: Decision Briefer
+    runs_on: rules, model later
+    role: Writes one short brief per proposal, so the person deciding sees what happened, the fix, and the policy verdict together.
+    does:
+      - Gathers the incident, the proposed fix and the Policy Checker's verdict
+      - Writes a brief with a bottom line drawn only from those three inputs
+    decides: A template now. A model is planned to write the prose, under the same rule.
+    never:
+      - Adds a fact that is not in its inputs
+      - Changes a proposal or acts on anything
+    reads: [Proposals, Incidents, The Policy Checker's verdict]
+    writes: [Briefs]
+
+  agt-white-audit:
+    title: Audit Logger
+    runs_on: script
+    role: The single writer of Core's one hash-chained record of everything that happened and everything a person decided.
+    does:
+      - Copies every new finding, incident and proposal into the audit log as a compact entry
+      - Records each decision made in the console (approve, reject, mark run, accept baseline)
+      - Chains every entry to the one before it, so a changed, removed or truncated entry is detectable
+    decides: Nothing. It records; it does not judge.
+    never:
+      - Edits or deletes an earlier entry
+      - Lets anything else write the audit log
+    reads: [Findings, Incidents, Proposals]
+    writes: [The audit log]
+
+  agt-white-egress:
+    title: Egress Gatekeeper (model gateway)
+    runs_on: "LiteLLM (open source, MIT), pinned by digest"
+    role: "The one controlled way out of Core: a model gateway that lets the engine ask a hosted model such as Claude. Off until you run the Gateway action."
+    does:
+      - "Serves the hosted models listed in the manifest (models.hosted) over the standard OpenAI-style API"
+      - "Holds the provider API keys, so no other container ever has them"
+      - "Answers only requests that carry the gateway key, which only the engine holds"
+    decides: "Nothing. It forwards a question to the model the engine named and returns the answer."
+    never:
+      - "Runs unless you switched it on; the local model works without it"
+      - "Sees real host names or addresses when redaction is on (the engine swaps them for placeholders first)"
+      - "Gives a hosted model any of Core's tools"
+    reads: []
+    writes: []
+
+  agt-white-backup:
+    title: Backup Sentinel
+    runs_on: script
+    role: Planned. Reports backup health (last backup, copies, last restore test) as a state the console shows.
+    does: [Not built yet]
+    decides: Planned.
+    never: [Planned to read only; it will not run a backup]
+    reads: []
+    writes: []
+
+  core-fw:
+    title: Firewall and router
+    runs_on: service
+    role: Sits between every segment. Default deny, and every packet it allows or drops is logged.
+    does:
+      - Routes between the management, LAN and DMZ segments as the .1 address on each
+      - Allows only the rules in the manifest and drops everything else, in every direction
+      - Logs each allowed connection and each drop
+      - Reloads its generated rules at every start
+    decides: Only the manifest's allow rules. Its drop log is also the proof that nothing in Core reached outside.
+    never: [Passes traffic that no rule names]
+    reads: [The generated rules file]
+    writes: [The firewall log]
+
+  core-console:
+    title: Management console
+    runs_on: service
+    role: This web console. It reads Core's state, shows it, and passes your decisions on. It is the only thing in Core with a published port.
+    does:
+      - Shows containers, firewall traffic, findings, incidents, proposals, briefs, the audit log and the baseline
+      - Records your decisions through the Audit Logger
+      - Carries your chat messages to the orchestrator
+      - Verifies the hash chains and flags any break
+    decides: Nothing of its own. Ratings and verdicts shown here are the agents'.
+    never:
+      - Acts on a managed host
+      - Keeps a route to the internet (it removes its default route at start-up and refuses to start if one remains)
+    reads: ["The manifest, the logs and every record store (read-only)"]
+    writes: [Its chat transcript]
+
+  core-orchestrator:
+    title: Orchestrator engine
+    runs_on: model
+    role: The manager you talk to. It answers questions about Core from live data, using a local model.
+    does:
+      - Answers the two-route Orchestrator contract the console speaks (health and chat)
+      - Calls read-only tools over the record stores, then has the model answer from what they return
+      - Falls back to a plain answer if the model does not call a tool
+    decides: The model chooses which tool to call and how to summarise. The tools decide nothing; they return facts.
+    never:
+      - Acts on anything. Every tool it holds is read-only
+      - Calls out of Core
+    reads: ["Findings, incidents, proposals and the baseline (read-only)"]
+    writes: [Nothing]
+
+  core-orchestrator-stub:
+    title: Orchestrator stub
+    runs_on: service
+    role: A placeholder engine with no model, kept as a fallback and as a reference for the contract.
+    does: [Answers the Orchestrator contract with fixed replies]
+    decides: Nothing.
+    never: [Acts on anything]
+    reads: []
+    writes: []
+
+  core-hermes:
+    title: Alternative orchestrator (reserved)
+    runs_on: model
+    role: Reserved for a different engine behind the same contract. Not deployed.
+    does: [Not deployed]
+    decides: Not deployed.
+    never: []
+    reads: []
+    writes: []
+
+  core-models:
+    title: Model runtime
+    runs_on: service
+    role: Runs the local language model the orchestrator uses. The model is built into the image, so nothing is downloaded at run time.
+    does:
+      - Serves the model to the orchestrator over the management segment
+      - Uses an NVIDIA GPU when the manifest says so, otherwise the CPU
+    decides: Nothing itself; it runs the model it is asked for.
+    never: [Reaches the internet. The management segment has no way out]
+    reads: [The models folder]
+    writes: [The models folder (models added later)]
+
+  core-dockerproxy:
+    title: Container status proxy
+    runs_on: service
+    role: The only container that touches the Docker socket, and only to answer one read-only question, "which Core containers are running?"
+    does: [Answers a single filtered request with each Core container's name, state, health and image]
+    decides: Nothing.
+    never:
+      - Forwards a request to Docker
+      - Answers any other path or method
+    reads: [The Docker socket, read-only]
+    writes: [Nothing]
+
+  core-mcp-logs:
+    title: Log function server
+    runs_on: service
+    role: Serves read-only log functions to the Blue agents, so no agent has to mount the logs itself.
+    does:
+      - Returns slices of the firewall and host logs
+      - Returns new events since a cursor, so a reader never skips or repeats
+      - Returns grouped summaries of firewall drops and failed logins
+    decides: Nothing. Every argument is checked against its catalogue of functions.
+    never:
+      - Writes anything
+      - Runs a function that is not in its catalogue
+    reads: [The logs folder, read-only]
+    writes: [Nothing]
+
+  core-mcp-runbooks:
+    title: Runbook function server
+    runs_on: service
+    role: Planned. Will serve runbooks once a second agent needs them; the Remediation Proposer reads them directly for now.
+    does: [Not built yet]
+    decides: Planned.
+    never: []
+    reads: []
+    writes: []
+
+  net-server:
+    title: Demo server
+    runs_on: service
+    role: A managed demo host in the DMZ, running a web server and SSH for the agents to watch. Deliberately an ordinary, unhardened machine.
+    does: [Serves a web page on port 80 and SSH on port 22, Writes web and login logs]
+    decides: Nothing. It is a target, not an agent.
+    never: [Has a route into Core's management segment]
+    reads: []
+    writes: [Its own logs]
+
+  net-client:
+    title: Demo client
+    runs_on: service
+    role: A managed demo host on the LAN, standing in for an ordinary user machine.
+    does: [Reaches the demo server's services through the firewall, like a user would]
+    decides: Nothing. It is a target, not an agent.
+    never: [Has a route into Core's management segment]
+    reads: []
+    writes: []

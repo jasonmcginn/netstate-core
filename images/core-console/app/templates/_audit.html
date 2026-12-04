@@ -1,0 +1,18 @@
+{% if aud.broken %}<div class="notice bad">The audit chain is broken. An entry was changed or removed.</div>
+{% elif aud.found and aud.total %}<div class="muted small rm-total">{{ aud.total }} entries, chain verified.</div>{% endif %}
+{% if not aud.found %}<div class="muted">No audit log yet. The Audit Logger records findings, incidents and decisions.</div>{% endif %}
+{% if aud.entries %}
+<table class="t">
+  <thead><tr><th>Time (UTC)</th><th>Actor</th><th>Action</th><th>What</th></tr></thead>
+  <tbody>
+  {% for e in aud.entries %}
+  <tr>
+    <td class="mono small">{% if e.hash %}<a class="rec-link" href="/record/audit/{{ e.hash }}" title="Open this entry">{{ e.time }}</a>{% else %}{{ e.time }}{% endif %}</td>
+    <td class="mono small">{% if e.actor in names %}<a class="agent-link" href="/agent/{{ e.actor }}">{{ e.actor }}</a>{% else %}{{ e.actor }}{% endif %}</td>
+    <td><span class="pill {{ 'bad' if e.severity == 'high' else ('warn' if e.severity == 'medium' else 'off') }}">{{ e.action }}</span></td>
+    <td class="small">{{ e.summary }}{% if e.src %} <span class="muted mono">{{ e.src }}</span>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}

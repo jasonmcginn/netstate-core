@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}{{ cname }} · Core Console{% endblock %}
+{% block bodyattrs %} data-tabs-key="core.agent.tab"{% endblock %}
+{% block body %}
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true"></span>NetStateData <b>Core</b></div>
+  <div class="top-mid">{{ project }} · local only</div>
+  <div class="top-right">
+    <span class="live" id="live">live · <span id="stamp">{{ now }}</span></span>
+    <span class="user">{{ user }}</span>
+    <form method="post" action="/logout"><button class="link">Sign out</button></form>
+  </div>
+</header>
+
+<main class="wrap">
+  <p class="crumbs"><a href="/#containers">&larr; All containers</a></p>
+  {% if not ag %}
+  <section class="card"><div class="notice warn"><b>{{ cname }}</b> is not in the manifest.</div></section>
+  {% else %}
+  {% set i = ag.info %}{% set s = ag.settings %}
+  <section class="agent-head card">
+    <div class="agent-title">
+      <h1>{{ ag.title }}</h1>
+      <span class="mono">{{ ag.name }}</span>
+      {% if s.team %}<span class="team {{ s.team }}">{{ s.team }}</span>{% endif %}
+      <span class="pill {{ ag.level }}">{{ ag.state }}</span>
+      <a class="more" href="/node/{{ ag.name }}">Network view: what it is connected to &rarr;</a>
+    </div>
+    {% if i.role %}<p class="agent-role">{{ i.role }}</p>{% endif %}
+    <div class="agent-facts small muted">
+      {% if i.runs_on %}<span>Runs on: <b>{{ i.runs_on }}</b></span>{% endif %}
+      <span>Records in the audit log: <b>{{ ag.history.total }}</b></span>
+      {% if ag.history.last %}<span>Last active: <b class="mono">{{ ag.history.last }}</b></span>{% endif %}
+      {% if ag.detail %}<span>{{ ag.detail }}</span>{% endif %}
+    </div>
+  </section>
+
+  <nav class="tabs" aria-label="About this container">
+    <div class="tabgroup"><div class="tabgroup-tabs">
+      <a class="tab" href="#now" data-tab-link="now">Now</a>
+      <a class="tab" href="#about" data-tab-link="about">About</a>
+      <a class="tab" href="#activity" data-tab-link="activity">History{% if ag.history.total %} <span class="pill off">{{ ag.history.total }}</span>{% endif %}</a>
+      <a class="tab" href="#settings" data-tab-link="settings">Settings</a>
+    </div></div>
+  </nav>
+
+  <div class="grid">
+    <section class="card span2 tabpane" data-tab="now">
+      <h2>Now <small>what it is seeing and doing, refreshed every 5 seconds</small></h2>
+      <div id="agent-live" data-panel="agent/{{ ag.name }}">{% include "_agent_live.html" %}</div>
+    </section>
+
+    <section class="card span2 tabpane" data-tab="about">
+      <h2>About <small>what it is for, and where its limits are</small></h2>
+      {% if not i %}<div class="muted">No description has been written for this container yet (agents.yaml).</div>{% endif %}
+      <div class="agent-cols">
+        {% if i.does %}<div><h3>What it does</h3><ul class="plain">{% for x in i.does %}<li>{{ x }}</li>{% endfor %}</ul></div>{% endif %}
+        {% if i.never %}<div><h3>What it never does</h3><ul class="plain never">{% for x in i.never %}<li>{{ x }}</li>{% endfor %}</ul></div>{% endif %}
+      </div>
+      {% if i.decides %}<h3>How it decides</h3><p>{{ i.decides }}</p>{% endif %}
+      <div class="agent-cols">
+        {% if i.reads %}<div><h3>Reads</h3><ul class="plain">{% for x in i.reads %}<li>{{ x }}</li>{% endfor %}</ul></div>{% endif %}
+        {% if i.writes %}<div><h3>Writes</h3><ul class="plain">{% for x in i.writes %}<li>{{ x }}</li>{% endfor %}</ul></div>{% endif %}
+      </div>
+    </section>
+
+    <section class="card span2 tabpane" data-tab="activity">
+      <h2>History <small>everything the audit log records this container doing, newest first</small></h2>
+      {% if not ag.history.total %}
+        <div class="muted">Nothing recorded for {{ ag.name }} yet. Containers that raise findings, incidents, proposals or briefs appear here as they work.</div>
+      {% else %}
+      <p class="rm-total">
+        {% for action, n in ag.history.actions %}<span class="pill off">{{ action }} · {{ n }}</span>{% endfor %}
+        {% if ag.history.total > ag.history.entries|length %}<span class="small muted">showing the latest {{ ag.history.entries|length }} of {{ ag.history.total }}</span>{% endif %}
+      </p>
+      <table class="t">
+        <thead><tr><th>Time (UTC)</th><th>Action</th><th>What</th></tr></thead>
+        <tbody>
+        {% for e in ag.history.entries %}
+        <tr>
+          <td class="mono small">{% if e.hash %}<a class="rec-link" href="/record/audit/{{ e.hash }}">{{ e.time }}</a>{% else %}{{ e.time }}{% endif %}</td>
+          <td><span class="pill {{ 'bad' if e.severity == 'high' else ('warn' if e.severity == 'medium' else 'off') }}">{{ e.action }}</span></td>
+          <td class="small">{{ e.summary }}{% if e.src %} <span class="muted mono">{{ e.src }}</span>{% endif %}</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+    </section>
+
+    <section class="card span2 tabpane" data-tab="settings">
+      <h2>Settings <small>how the manifest sets this container up</small></h2>
+      <div class="notice info">These come from <code>core-manifest.yaml</code>. To change one, edit the manifest and run
+        <code>Deploy-Core.ps1 -Action Up</code>. The console shows settings; it never changes Core.</div>
+      <table class="t kv">
+        <tbody>
+        <tr><th>Deployed</th><td>{% if s.enabled %}<span class="pill ok">enabled</span>{% else %}<span class="pill off">enabled: false</span>{% endif %} <span class="muted small">profile {{ s.profile or '-' }}</span></td></tr>
+        <tr><th>Kind</th><td>{{ s.kind }}{% if s.team %} · {{ s.team }} team{% endif %}</td></tr>
+        <tr><th>Image</th><td class="mono">{{ s.image }}{% if s.build %} <span class="muted small">built from images/{{ s.build }}</span>{% endif %}</td></tr>
+        <tr><th>Memory limit</th><td class="mono">{{ s.memory or '-' }}</td></tr>
+        <tr><th>Addresses</th><td class="mono">{% for a in s.addresses %}{{ a.net }}{% if a.ip %} {{ a.ip }}{% endif %}{% if not loop.last %}<br>{% endif %}{% else %}-{% endfor %}</td></tr>
+        {% for x in s.extra %}<tr><th>{{ x.name }}</th><td><span class="mono">{{ x.value }}</span> <span class="muted small">{{ x.note }}</span></td></tr>{% endfor %}
+        {% if s.roles %}<tr><th>Named in the rules as</th><td>{% for r in s.roles %}{{ r }}{% if not loop.last %}<br>{% endif %}{% endfor %}</td></tr>{% endif %}
+        <tr><th>Extra capabilities</th><td>{% if s.cap_add %}<span class="mono">{{ s.cap_add|join(', ') }}</span> <span class="muted small">everything else is dropped</span>{% else %}none <span class="muted small">all capabilities dropped</span>{% endif %}</td></tr>
+        <tr><th>GPU</th><td>{{ 'yes' if s.gpu else 'no' }}</td></tr>
+        <tr><th>Published port</th><td class="mono">{{ s.publish|join(', ') if s.publish else 'none' }}</td></tr>
+        {% if s.health %}<tr><th>Health check</th><td class="mono">{{ s.health }}</td></tr>{% endif %}
+        {% if s.has_env_file %}<tr><th>Secrets file</th><td>yes <span class="muted small">kept outside git; contents are not shown here</span></td></tr>{% endif %}
+        </tbody>
+      </table>
+
+      <h3>What it can read and write <small>its mounts; anything not listed, it cannot see</small></h3>
+      {% if s.mounts %}
+      <table class="t">
+        <thead><tr><th>From</th><th>Seen inside as</th><th>Access</th></tr></thead>
+        <tbody>{% for mt in s.mounts %}<tr><td class="mono small">{{ mt.source }}</td><td class="mono small">{{ mt.target }}</td><td><span class="pill {{ 'off' if mt.mode == 'read-only' else 'warn' }}">{{ mt.mode }}</span></td></tr>{% endfor %}</tbody>
+      </table>
+      {% else %}<div class="muted">No mounts: it has no access to Core's files.</div>{% endif %}
+
+      <h3>Firewall rules that name it <small>everything else to or from it is dropped</small></h3>
+      {% if s.firewall %}
+      <table class="t">
+        <thead><tr><th>From</th><th>To</th><th>Allowed</th><th>Why</th></tr></thead>
+        <tbody>{% for r in s.firewall %}<tr><td class="mono">{{ r.from }}</td><td class="mono">{{ r.to }}</td><td class="mono">{{ r.protocol }} {{ r.ports }}</td><td class="small muted">{{ r.why }}</td></tr>{% endfor %}</tbody>
+      </table>
+      {% else %}<div class="muted">None. No allow rule names this container.</div>{% endif %}
+    </section>
+  </div>
+  {% endif %}
+</main>
+<footer class="foot">core-console {{ version }} · reads Core's state; never acts on systems</footer>
+<script src="/static/console.js"></script>
+{% endblock %}

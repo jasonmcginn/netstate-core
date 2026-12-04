@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Sign in · Core Console{% endblock %}
+{% block bodyclass %}login{% endblock %}
+{% block body %}
+<main class="login-box">
+  <div class="brand"><span class="mark" aria-hidden="true"></span>NetStateData <b>Core</b></div>
+  <p class="where">Management console · local only (127.0.0.1)</p>
+  {% if not configured %}
+    <div class="notice bad"><b>Login isn't set up.</b> On the host, run
+      <code>.\scripts\Deploy-Core.ps1 -Action Login</code>, then <code>-Action Up</code>.</div>
+  {% elif locked %}
+    <div class="notice warn"><b>Too many failed attempts.</b> Sign-in is locked for {{ locked }} seconds.</div>
+  {% endif %}
+  {% if error %}<div class="notice bad">{{ error }}</div>{% endif %}
+  {% if configured and demo_password and not locked %}
+    <div class="notice info"><b>Demo mode.</b> This sign-in was generated for this machine and is filled in
+      for you: choose <b>Sign in</b>. To set your own and turn this off, run
+      <code>Deploy-Core.ps1 -Action Login</code>, then <code>-Action Up</code>.</div>
+  {% endif %}
+  {% if configured %}
+  <form method="post" action="/login" autocomplete="on">
+    <label>User name <input name="user" autocomplete="username" required autofocus value="{{ demo_user }}"></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password" required value="{{ demo_password }}"></label>
+    <button type="submit"{% if locked %} disabled{% endif %}>Sign in</button>
+  </form>
+  {% endif %}
+  <p class="foot">core-console {{ version }}</p>
+</main>
+{% endblock %}

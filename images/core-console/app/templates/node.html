@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% import "_netmacros.html" as nm %}
+{% block title %}{{ nd.title if nd else key }} · Core Console{% endblock %}
+{% block bodyattrs %} data-tabs-key="core.node.tab"{% endblock %}
+{% block body %}
+{% include "_top.html" %}
+<main class="wrap">
+  <p class="crumbs"><a href="/">&larr; Dashboard</a> · <a href="/log/firewall">Firewall log</a></p>
+  {% if not nd %}<section class="card"><div class="notice warn"><b>{{ key }}</b> is not a container name or an address.</div></section>{% else %}
+  {% set n = nd.node %}{% set me = 'node=' ~ (nd.key|urlencode) %}
+  <section class="agent-head card">
+    <div class="agent-title"><h1>{{ nd.title }}</h1>
+      {% if n.kind == 'unknown' %}<span class="pill warn">not in the manifest</span>{% else %}<span class="pill off">{{ n.kind }}</span>{% endif %}
+      {% if n.team %}<span class="team {{ n.team }}">{{ n.team }}</span>{% endif %}
+      {% if n.name %}<a class="more" href="/agent/{{ n.name }}">About this container, its history and settings &rarr;</a>{% endif %}
+    </div>
+    <div class="agent-facts small muted">
+      <span>Address{{ 'es' if n.ips|length > 1 }}: <b class="mono">{{ n.ips|join(', ') or 'none' }}</b></span>
+      <span>Segment{{ 's' if n.segments|length > 1 }}: {% for s in n.segments %}<a class="node-link" href="/segment/{{ s }}"><b>{{ s }}</b></a>{% if not loop.last %}, {% endif %}{% else %}<b>outside Core's segments</b>{% endfor %}</span>
+      <span>Sent: {{ nm.counts(nd.totals.out_allow, nd.totals.out_drop, me ~ '&dir=out') }}</span>
+      <span>Received: {{ nm.counts(nd.totals.in_allow, nd.totals.in_drop, me ~ '&dir=in') }}</span>
+    </div>
+    {% if n.kind == 'unknown' %}<p class="agent-role">This address appears in the firewall log but belongs to no container in the manifest.</p>{% endif %}
+  </section>
+
+  <nav class="tabs" aria-label="This node"><div class="tabgroup"><div class="tabgroup-tabs">
+    <a class="tab" href="#connected" data-tab-link="connected">Connected to{% if nd.peers %} <span class="pill off">{{ nd.peers|length }}</span>{% endif %}</a>
+    <a class="tab" href="#ports" data-tab-link="ports">Ports</a>
+    <a class="tab" href="#rules" data-tab-link="rules">Rules</a>
+    <a class="tab" href="#traffic" data-tab-link="traffic">Traffic log</a>
+    <a class="tab" href="#records" data-tab-link="records">Findings and incidents{% if nd.findings or nd.incidents %} <span class="pill off">{{ nd.findings|length + nd.incidents|length }}</span>{% endif %}</a>
+  </div></div></nav>
+
+  <div class="grid">
+    <section class="card span2 tabpane" data-tab="connected">
+      <h2>Connected to <small>every node the firewall saw it talk to, or be reached from</small></h2>
+      {% if nd.peers %}
+      <table class="t">
+        <thead><tr><th>Direction</th><th>Node</th><th>Result</th><th>On</th><th>Last seen</th></tr></thead>
+        <tbody>{% for p in nd.peers %}<tr>
+          <td class="small">{{ 'this node &rarr;'|safe if p.dir == 'to' else '&rarr; this node'|safe }}</td>
+          <td class="mono">{{ nodelink(p.ip, p.name) }}</td><td>{{ nm.counts(p.allow, p.drop, me ~ '&peer=' ~ (p.ip|urlencode) ~ '&dir=' ~ ('out' if p.dir == 'to' else 'in')) }}</td>
+          <td class="mono small">{% for x in p.ports %}{{ portlink(x.proto, x.port, x.label) }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+          <td class="mono small">{{ p.last }}</td></tr>{% endfor %}</tbody>
+      </table>
+      {% else %}<div class="muted">The firewall has logged no traffic to or from this node. Traffic inside one segment does not cross the firewall, so it is not logged.</div>{% endif %}
+    </section>
+
+    <section class="card span2 tabpane" data-tab="ports">
+      <h2>Ports <small>click one for every node that uses it</small></h2>
+      <div class="agent-cols">
+        <div><h3>Reached on <small>traffic arriving at this node</small></h3>
+          <table class="t"><tbody>{% for p in nd.in_ports %}<tr><td class="mono">{{ portlink(p.proto, p.port, (p.proto ~ ' ' ~ p.port)|trim) }}</td><td>{{ nm.counts(p.allow, p.drop, me ~ '&dir=in&proto=' ~ p.proto ~ '&port=' ~ (p.port or 'ping')) }}</td><td class="mono small">{{ p.last }}</td></tr>{% else %}<tr><td class="muted">Nothing logged.</td></tr>{% endfor %}</tbody></table></div>
+        <div><h3>Connects out to <small>traffic this node sent</small></h3>
+          <table class="t"><tbody>{% for p in nd.out_ports %}<tr><td class="mono">{{ portlink(p.proto, p.port, (p.proto ~ ' ' ~ p.port)|trim) }}</td><td>{{ nm.counts(p.allow, p.drop, me ~ '&dir=out&proto=' ~ p.proto ~ '&port=' ~ (p.port or 'ping')) }}</td><td class="mono small">{{ p.last }}</td></tr>{% else %}<tr><td class="muted">Nothing logged.</td></tr>{% endfor %}</tbody></table></div>
+      </div>
+      {% if nd.baseline %}
+      <h3>Open ports Red sees <small>against the accepted baseline</small></h3>
+      <table class="t kv"><tbody>
+        <tr><th>Open now</th><td class="mono">{% for p in nd.baseline.observed %}{{ portlink('tcp', p, p) }}{% if not loop.last %}, {% endif %}{% else %}none{% endfor %}</td></tr>
+        <tr><th>Accepted baseline</th><td class="mono">{% if nd.baseline.accepted is none %}not set{% else %}{% for p in nd.baseline.accepted %}{{ portlink('tcp', p, p) }}{% if not loop.last %}, {% endif %}{% else %}none{% endfor %}{% endif %}</td></tr>
+        {% if nd.baseline.leaking %}<tr><th>Leaking</th><td class="mono">{% for p in nd.baseline.leaking %}{{ portlink('tcp', p, p) }}{% if not loop.last %}, {% endif %}{% endfor %} <span class="pill bad">not in the baseline</span></td></tr>{% endif %}
+        {% if nd.baseline.closed %}<tr><th>Closed</th><td class="mono">{{ nd.baseline.closed|join(', ') }}</td></tr>{% endif %}
+      </tbody></table>
+      {% endif %}
+    </section>
+
+    <section class="card span2 tabpane" data-tab="rules">
+      <h2>Rules <small>the firewall rules that cover this node, by name or by segment; everything else is dropped</small></h2>
+      {{ nm.rules_table(nd.rules, "No allow rule covers this node: the firewall drops everything to and from it.") }}
+    </section>
+
+    <section class="card span2 tabpane" data-tab="traffic">
+      <h2>Traffic log <small>firewall lines to or from this node, newest first; open one for its details</small></h2>
+      {{ nm.lines_table(nd.lines, nd.line_total) }}
+      <p class="small muted"><a href="/log/firewall?q={{ n.ips[0] if n.ips else key }}">Search the whole firewall log for this node &rarr;</a></p>
+    </section>
+
+    <section class="card span2 tabpane" data-tab="records">
+      <h2>Findings and incidents <small>what the agents have raised about this node</small></h2>
+      <h3>Incidents</h3>
+      {% if nd.incidents %}<table class="t"><tbody>{% for e in nd.incidents %}<tr><td class="mono small"><a class="rec-link" href="/record/incidents/{{ e.hash }}">{{ e.time }}</a></td><td>{{ nm.sev(e.severity, '/log/incidents?' ~ me) }}</td><td><a class="tag-link plain" href="/log/incidents?{{ me }}&amp;kind={{ e.category|urlencode }}" title="Show every {{ e.category }} incident for this node"><b>{{ e.category }}</b></a> · {{ e.summary }}</td></tr>{% endfor %}</tbody></table>{% else %}<div class="muted">None.</div>{% endif %}
+      <h3>Findings</h3>
+      {% if nd.findings %}<table class="t"><tbody>{% for e in nd.findings %}<tr><td class="mono small"><a class="rec-link" href="/record/findings/{{ e.hash }}">{{ e.time }}</a></td><td>{{ nm.sev(e.severity, '/log/findings?' ~ me) }}</td><td class="small"><a class="tag-link plain" href="/log/findings?{{ me }}&amp;kind={{ e.category|urlencode }}" title="Show every {{ e.category }} finding for this node">{{ e.category }}</a></td><td>{{ e.summary }}</td></tr>{% endfor %}</tbody></table>{% else %}<div class="muted">None.</div>{% endif %}
+    </section>
+  </div>
+  {% endif %}
+</main>
+<footer class="foot">core-console {{ version }} · reads Core's state; never acts on systems</footer>
+<script src="/static/console.js"></script>
+{% endblock %}

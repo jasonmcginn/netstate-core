@@ -1,0 +1,27 @@
+# Runbook: close a port a host exposes outside its accepted baseline. Versioned in
+# git (CORE_CONFIG_ROOT/runbooks). The Remediation Proposer fills {host}, {ip} and
+# {ports} from the incident. Every step that changes something carries its undo;
+# review-only steps are marked changes: false. Core never runs these: a person runs
+# an approved fix by hand on the host (Framework Spec 4.5).
+id: close-exposed-port
+title: Close an exposed port
+applies_to: [exposure]
+summary: Close the leaking port(s) on the host, or accept them as the new baseline if they belong.
+steps:
+  - describe: Decide whether {ports} on {host} should be open at all
+    changes: false
+    run: "On {host} ({ip}), find what is listening on {ports} (for example: ss -ltnp or netstat -ltnp, matched to the port). If the service belongs, do not close it: accept the new baseline for {host} in the console instead and stop here."
+    undo: "(review only; nothing to undo)"
+  - describe: Stop and disable the service behind {ports} on {host}
+    changes: true
+    run: "On {host} ({ip}): identify the unit behind {ports} and stop it, e.g. sudo systemctl stop <service>; sudo systemctl disable <service>. If no service owns it, close it at the host firewall, e.g. sudo ufw deny {ports}."
+    undo: "On {host} ({ip}): sudo systemctl enable <service>; sudo systemctl start <service> (or sudo ufw delete deny {ports}) to put {ports} back exactly as it was."
+  - describe: Confirm {host} no longer exposes {ports}
+    changes: false
+    run: "Wait for Red's next probe (or re-run it) and confirm {ports} no longer shows for {host} and no new exposure incident is raised."
+    undo: "(review only; nothing to undo)"
+notes: >
+  This closes an exposure Red found on a managed host, not a scanning source. The
+  change is made on the host by a person; Core never touches a managed host. If the
+  port is meant to be open, the right action is to accept it as {host}'s baseline in
+  the console, not to close it, which is why the first step is a decision.

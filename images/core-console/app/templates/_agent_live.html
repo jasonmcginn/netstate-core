@@ -1,0 +1,112 @@
+{% macro sev(s) %}<span class="pill {{ 'bad' if s == 'high' else ('warn' if s == 'medium' else 'off') }}">{{ s or '-' }}</span>{% endmacro %}
+{% macro finding_table(rows, empty) %}
+  {% if rows %}
+  <table class="t">
+    <thead><tr><th>Time (UTC)</th><th>Sev</th><th>Kind</th><th>What</th><th>From</th></tr></thead>
+    <tbody>{% for e in rows %}<tr><td class="mono small">{% if e.hash %}<a class="rec-link" href="/record/findings/{{ e.hash }}">{{ e.time }}</a>{% else %}{{ e.time }}{% endif %}</td><td>{{ sev(e.severity) }}</td><td class="small">{{ e.category }}</td><td>{{ e.summary }}</td><td class="mono small">{{ e.src }}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<div class="muted">{{ empty }}</div>{% endif %}
+{% endmacro %}
+
+{% if lv.view == "baseline" %}
+  <h3>Each managed host: what it exposes now, against the accepted baseline</h3>
+  {% with bl = lv.bl %}{% include "_baseline.html" %}{% endwith %}
+  <h3>What it has raised <small>{% for k, n in lv.finding_counts %}{{ k }} {{ n }}{% if not loop.last %} · {% endif %}{% endfor %}</small></h3>
+  {{ finding_table(lv.findings, "No findings yet.") }}
+
+{% elif lv.view == "findings" %}
+  <p class="rm-total">{% for k, n in lv.finding_counts %}<span class="pill off">{{ k }} · {{ n }}</span>{% endfor %}</p>
+  {{ finding_table(lv.findings, lv.empty) }}
+
+{% elif lv.view == "health" %}
+  <h3>The services it checks <small>taken from its firewall rules</small></h3>
+  {% if lv.checks %}
+  <table class="t">
+    <thead><tr><th>Host</th><th>Check</th><th>State</th><th>Since (UTC)</th><th>Last report</th></tr></thead>
+    <tbody>{% for c in lv.checks %}<tr><td class="mono">{{ c.host }}</td><td class="mono">{{ c.what }}</td><td><span class="pill {{ c.level }}">{{ c.state }}</span></td><td class="mono small">{{ c.since or '-' }}</td><td class="small muted">{{ c.summary }}</td></tr>{% endfor %}</tbody>
+  </table>
+  <p class="small muted">"No failure recorded" means it has never reported this service down; it reports only when a service stops or recovers.</p>
+  {% else %}<div class="muted">No firewall rule lets it check anything yet.</div>{% endif %}
+  <h3>What it has raised</h3>
+  {{ finding_table(lv.findings, "No service has gone down since it started.") }}
+
+{% elif lv.view == "incidents" %}
+  <p class="rm-total"><span class="pill bad">{{ lv.inc.counts.high }} high</span><span class="pill warn">{{ lv.inc.counts.medium }} medium</span><span class="pill off">{{ lv.inc.counts.low }} low</span><span class="small muted">{{ lv.inc.total }} incidents rated</span></p>
+  {% with inc = lv.inc %}{% include "_incidents.html" %}{% endwith %}
+
+{% elif lv.view == "proposals" %}
+  <p class="rm-total"><span class="pill warn">{{ lv.prop.counts.proposed }} awaiting a decision</span><span class="pill ok">{{ lv.prop.counts.approved }} approved, not yet run</span><span class="pill off">{{ lv.prop.counts.done }} run</span><span class="pill off">{{ lv.prop.counts.rejected }} rejected</span></p>
+  {% if lv.prop.entries %}
+  <table class="t">
+    <thead><tr><th>Time (UTC)</th><th>Sev</th><th>Proposal</th><th>Runbook</th><th>Status</th></tr></thead>
+    <tbody>{% for p in lv.prop.entries %}<tr><td class="mono small">{{ p.time }}</td><td>{{ sev(p.severity) }}</td><td>{{ p.summary }}</td><td class="mono small">{{ p.runbook }}</td><td><span class="pill {{ 'warn' if p.status == 'proposed' else ('ok' if p.status in ('approved', 'done') else 'off') }}">{{ p.status }}</span></td></tr>{% endfor %}</tbody>
+  </table>
+  <p class="small muted">Decide on these in the <a href="/#proposals">Proposals</a> tab.</p>
+  {% else %}<div class="muted">No proposals yet. It writes one when Triage routes an incident to Yellow.</div>{% endif %}
+
+{% elif lv.view == "policy" %}
+  <h3>Its verdict on each proposal awaiting a decision</h3>
+  {% if lv.open %}
+  <table class="t">
+    <thead><tr><th>Proposal</th><th>Verdict</th><th>Rule</th></tr></thead>
+    <tbody>{% for p in lv.open %}<tr><td>{{ p.summary }}</td>
+      <td>{% if p.policy and p.policy.pass %}<span class="pill ok">pass</span>{% elif p.policy %}<span class="pill bad">blocked</span>{% else %}<span class="pill off">no answer</span>{% endif %}</td>
+      <td class="small muted">{% if p.policy %}{{ p.policy.rule or p.policy.reason or '' }}{% endif %}</td></tr>{% endfor %}</tbody>
+  </table>
+  {% else %}<div class="muted">Nothing is awaiting a decision, so there is nothing for it to gate right now.</div>{% endif %}
+  <p class="small muted">It checks three things: every changing step has a real undo, the proposal comes from an approved runbook, and it actually does something. The rules are in <code>config/policy/policy.yaml</code>.</p>
+
+{% elif lv.view == "briefs" %}
+  <p class="rm-total"><span class="pill ok">{{ lv.briefed|length }} of {{ lv.total }} proposals briefed</span></p>
+  {% for p in lv.briefed %}
+  <div class="brief">
+    <div class="muted small">{{ p.time }} &middot; {{ p.summary }}</div>
+    <div class="brief-bottom">{{ p.brief.bottom_line }}</div>
+    <dl class="brief-lines">{% for ln in p.brief.lines %}<dt>{{ ln.label }}</dt><dd>{{ ln.text }}</dd>{% endfor %}</dl>
+  </div>
+  {% else %}<div class="muted">No briefs yet. It writes one for each proposal.</div>{% endfor %}
+
+{% elif lv.view == "audit" %}
+  <p class="rm-total">
+    {% if lv.chain_ok %}<span class="pill ok">chain verified</span>{% else %}<span class="pill bad">chain broken</span>{% endif %}
+    <span class="pill off">{{ lv.total }} entries</span>
+    {% if lv.first %}<span class="small muted">from <span class="mono">{{ lv.first }}</span> to <span class="mono">{{ lv.last }}</span></span>{% endif %}
+  </p>
+  <div class="agent-cols">
+    <div><h3>Entries by who acted</h3><table class="t"><tbody>{% for k, n in lv.by_actor %}<tr><td class="mono small">{{ k }}</td><td class="mono small">{{ n }}</td></tr>{% else %}<tr><td class="muted">Nothing recorded yet.</td></tr>{% endfor %}</tbody></table></div>
+    <div><h3>Entries by action</h3><table class="t"><tbody>{% for k, n in lv.by_action %}<tr><td class="mono small">{{ k }}</td><td class="mono small">{{ n }}</td></tr>{% else %}<tr><td class="muted">Nothing recorded yet.</td></tr>{% endfor %}</tbody></table></div>
+  </div>
+  <p class="small muted">The full log is in the <a href="/#audit">Audit log</a> tab.</p>
+
+{% elif lv.view == "firewall" %}
+  {% with fw = lv.fw %}{% include "_firewall.html" %}{% endwith %}
+
+{% elif lv.view == "orchestrator" %}
+  {% set h = lv.chat.health %}
+  <p class="rm-total">
+    {% if not h.configured %}<span class="pill off">not configured</span>{% elif not h.up %}<span class="pill bad">not answering</span>{% else %}<span class="pill {{ 'ok' if h.ready else 'warn' }}">{{ 'ready' if h.ready else 'up, no model' }}</span>{% endif %}
+    {% if h.model %}<span class="small muted">model <span class="mono">{{ h.model }}</span></span>{% endif %}
+  </p>
+  <h3>Its latest answers</h3>
+  <div class="chat-log">
+    {% for m in lv.chat.messages %}<div class="chat-msg {{ 'you' if m.role == 'you' else 'orch' }}"><div class="chat-who">{{ 'You' if m.role == 'you' else (m.engine or 'orchestrator') }}<span class="muted small"> &middot; {{ m.time }}</span></div><div class="chat-text">{{ m.text }}</div></div>
+    {% else %}<div class="muted">Nothing asked yet. Use <a href="/#talk">Talk to Core</a>.</div>{% endfor %}
+  </div>
+
+{% elif lv.view == "host" %}
+  <h3>What Red sees this host exposing</h3>
+  {% if lv.host %}
+  <table class="t kv"><tbody>
+    <tr><th>Status</th><td>{% if lv.host.status == 'pending' %}<span class="pill off">no baseline accepted</span>{% elif lv.host.status == 'processing' %}<span class="pill warn">baseline accepted, waiting for Red to apply it</span>{% elif lv.host.status == 'drift' %}<span class="pill bad">drifted from its baseline</span>{% else %}<span class="pill ok">as expected</span>{% endif %}</td></tr>
+    <tr><th>Open now</th><td class="mono">{{ lv.host.observed|join(', ') or 'none' }}</td></tr>
+    <tr><th>Accepted baseline</th><td class="mono">{% if lv.host.accepted is none %}not set{% else %}{{ lv.host.accepted|join(', ') or 'none' }}{% if lv.host.accepted_by %} <span class="muted">by {{ lv.host.accepted_by }}</span>{% endif %}{% endif %}</td></tr>
+    {% if lv.host.leaking %}<tr><th>Leaking</th><td class="mono">{{ lv.host.leaking|join(', ') }}</td></tr>{% endif %}
+    {% if lv.host.closed %}<tr><th>Closed</th><td class="mono">{{ lv.host.closed|join(', ') }}</td></tr>{% endif %}
+  </tbody></table>
+  {% else %}<div class="muted">Red has not probed this host yet.</div>{% endif %}
+  <h3>Findings about this host</h3>
+  {{ finding_table(lv.about, "Nothing has been raised about this host.") }}
+
+{% else %}
+  <div class="muted">This container has no live view of its own: it serves the others and keeps no records. Its state is in the header, and its setup is under Settings.</div>
+{% endif %}

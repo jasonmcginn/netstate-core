@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}{{ rc.meta.one|capitalize if rc else 'Record' }} · Core Console{% endblock %}
+{% block bodyattrs %} data-tabs-key="core.record.tab"{% endblock %}
+{% block body %}
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true"></span>NetStateData <b>Core</b></div>
+  <div class="top-mid">{{ project }} · local only</div>
+  <div class="top-right">
+    <span class="live" id="live">live · <span id="stamp">{{ now }}</span></span>
+    <span class="user">{{ user }}</span>
+    <form method="post" action="/logout"><button class="link">Sign out</button></form>
+  </div>
+</header>
+
+{% macro sev(s) %}<span class="pill {{ 'bad' if s == 'high' else ('warn' if s == 'medium' else 'off') }}">{{ s or '-' }}</span>{% endmacro %}
+<main class="wrap">
+  <p class="crumbs"><a href="/">&larr; Dashboard</a>{% if store in stores %} · <a href="/log/{{ store }}">All {{ stores[store].label|lower }}</a>{% endif %}</p>
+  {% if not rc %}
+  <section class="card"><div class="notice warn">That record was not found. It may have been in a log that has since been replaced.</div></section>
+  {% else %}
+  {% set r = rc.rec %}{% set who = r[rc.meta.who] %}
+  <section class="agent-head card">
+    <div class="agent-title"><h1>{{ rc.meta.one|capitalize }}</h1>
+      {% if r.severity %}{{ sev(r.severity) }}{% endif %}
+      {% if r[rc.meta.kind] %}<span class="pill off">{{ r[rc.meta.kind] }}</span>{% endif %}
+      <span class="pill {{ 'ok' if rc.chain.ok else 'bad' }}">chain {{ rc.chain.state }}</span>
+    </div>
+    <p class="agent-role">{{ r.summary or r.headline or r.bottom_line or r.action }}</p>
+    <div class="agent-facts small muted">
+      <span>When: <b class="mono">{{ r.time }}</b></span>
+      {% if who %}<span>By: {% if who in names %}<a class="agent-link" href="/agent/{{ who }}"><b>{{ who }}</b></a>{% else %}<b>{{ who }}</b>{% endif %}</span>{% endif %}
+      {% if r.src %}<span>Source: <b class="mono">{{ nodelink(r.src) }}</b></span>{% endif %}
+      {% if r.host %}<span>Host: <b>{{ nodelink('', r.host) if r.host in names else r.host }}</b></span>{% endif %}
+    </div>
+  </section>
+
+  <nav class="tabs" aria-label="This record">
+    <div class="tabgroup"><div class="tabgroup-tabs">
+      <a class="tab" href="#details" data-tab-link="details">Details</a>
+      <a class="tab" href="#linked" data-tab-link="linked">Linked records{% if rc.related %} <span class="pill off">{{ rc.related|length }}</span>{% endif %}</a>
+      <a class="tab" href="#rawrec" data-tab-link="rawrec">Raw record</a>
+    </div></div>
+  </nav>
+
+  <div class="grid">
+    <section class="card span2 tabpane" data-tab="details">
+      <h2>Details <small>everything this record holds</small></h2>
+      <table class="t kv"><tbody>
+        {% for k, v in rc.fields %}<tr><th>{{ k }}</th><td class="{{ 'mono small' if k in ('key', 'ref', 'incident_ref', 'proposal_ref', 'incident_key', 'time', 'source_time', 'src') }}">{{ v }}</td></tr>{% endfor %}
+        {% for k, v in rc.lists %}<tr><th>{{ k }}</th><td class="mono small">{{ v|join(', ') or '-' }}</td></tr>{% endfor %}
+      </tbody></table>
+      {% if rc.evidence %}
+      <h3>Evidence <small>what the agent based this on</small></h3>
+      <table class="t kv"><tbody>{% for k, v in rc.evidence.items() %}<tr><th>{{ k }}</th><td class="mono small">{% if v is mapping or (v is iterable and v is not string) %}{{ v|tojson }}{% else %}{{ v }}{% endif %}</td></tr>{% endfor %}</tbody></table>
+      {% endif %}
+      {% if rc.steps %}
+      <h3>Steps <small>proposed, not run; a person runs them by hand</small></h3>
+      <ol class="steps">{% for st in rc.steps %}<li><div>{{ st.describe }}{% if st.changes %} <span class="pill warn">changes the host</span>{% endif %}</div>
+        {% if st.run %}<div class="small muted">run</div><pre class="code">{{ st.run }}</pre>{% endif %}
+        {% if st.undo %}<div class="small muted">undo</div><pre class="code">{{ st.undo }}</pre>{% endif %}</li>{% endfor %}</ol>
+      {% endif %}
+      {% if rc.lines %}
+      <h3>Brief</h3>
+      <dl class="brief-lines">{% for ln in rc.lines %}<dt>{{ ln.label }}</dt><dd>{{ ln.text }}</dd>{% endfor %}</dl>
+      {% endif %}
+    </section>
+
+    <section class="card span2 tabpane" data-tab="linked">
+      <h2>Linked records <small>what this came from, what it led to, and what was decided</small></h2>
+      {% if rc.related %}
+      <table class="t">
+        <thead><tr><th>Link</th><th>Record</th><th>Time (UTC)</th><th>Sev</th><th>What</th></tr></thead>
+        <tbody>{% for x in rc.related %}<tr><td class="small muted">{{ x.relation }}</td><td class="small">{{ x.one }}</td>
+          <td class="mono small"><a class="rec-link" href="/record/{{ x.store }}/{{ x.hash }}">{{ x.time }}</a></td><td>{{ sev(x.severity) }}</td><td>{{ x.summary }}</td></tr>{% endfor %}</tbody>
+      </table>
+      {% else %}<div class="muted">Nothing is linked to this record yet.</div>{% endif %}
+      {% if rc.nearby %}
+      <h3>Other records from the same source <small>{{ r.src }}</small></h3>
+      <table class="t"><tbody>{% for x in rc.nearby %}<tr><td class="small">{{ x.one }}</td>
+        <td class="mono small"><a class="rec-link" href="/record/{{ x.store }}/{{ x.hash }}">{{ x.time }}</a></td><td>{{ sev(x.severity) }}</td><td>{{ x.summary }}</td></tr>{% endfor %}</tbody></table>
+      {% endif %}
+    </section>
+
+    <section class="card span2 tabpane" data-tab="rawrec">
+      <h2>Raw record <small>as stored, with its place in the hash chain</small></h2>
+      <table class="t kv"><tbody>
+        <tr><th>File</th><td class="mono">{{ rc.chain.file }} <a class="more" href="/log/{{ store }}/raw?file={{ rc.chain.file|urlencode }}">Download the whole file</a></td></tr>
+        <tr><th>Position</th><td>record {{ rc.chain.n }} of {{ rc.chain.of }}</td></tr>
+        <tr><th>Chain</th><td><span class="pill {{ 'ok' if rc.chain.ok else 'bad' }}">{{ rc.chain.state }}</span></td></tr>
+        <tr><th>Hash of the record before</th><td class="mono small wrap-any">{{ rc.chain.prev }}</td></tr>
+        <tr><th>This record's hash</th><td class="mono small wrap-any">{{ rc.chain.hash }}</td></tr>
+      </tbody></table>
+      <pre class="code raw">{{ rc.raw }}</pre>
+    </section>
+  </div>
+  {% endif %}
+</main>
+<footer class="foot">core-console {{ version }} · reads Core's state; never acts on systems</footer>
+<script src="/static/console.js"></script>
+{% endblock %}

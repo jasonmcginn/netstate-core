@@ -1,0 +1,18 @@
+{% if fnd.broken %}<div class="notice bad">Hash chain broken in: {{ fnd.broken|join(', ') }}. A finding was changed or removed.</div>{% endif %}
+{% if not fnd.found %}<div class="muted">No findings yet. The Monitor raises one when it sees a scan or sweep in the firewall log.</div>{% endif %}
+{% if fnd.events %}
+<table class="t">
+  <thead><tr><th>Time (UTC)</th><th>Sev</th><th>What</th><th>From</th><th>Agent</th></tr></thead>
+  <tbody>
+  {% for e in fnd.events %}
+  <tr>
+    <td class="mono small">{% if e.hash %}<a class="rec-link" href="/record/findings/{{ e.hash }}" title="Open this finding">{{ e.time }}</a>{% else %}{{ e.time }}{% endif %}</td>
+    <td><span class="pill {{ 'bad' if e.severity == 'high' else ('warn' if e.severity == 'medium' else 'off') }}">{{ e.severity }}</span></td>
+    <td>{{ e.summary }}</td>
+    <td class="mono">{{ nodelink(e.src) }}</td>
+    <td class="mono small muted">{% if e.agent in names %}<a class="agent-link" href="/agent/{{ e.agent }}">{{ e.agent }}</a>{% else %}{{ e.agent }}{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}

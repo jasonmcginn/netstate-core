@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Reviews and training · Core Console{% endblock %}
+{% block body %}
+{% include "_top.html" %}
+<main class="wrap">
+  <p class="crumbs"><a href="/">&larr; Dashboard</a> · <a href="/log/firewall?rev=none">Firewall lines not yet looked at</a></p>
+  <section class="agent-head card">
+    <div class="agent-title"><h1>Reviews and training</h1>
+      <span class="pill off">{{ tr.total }} review{{ '' if tr.total == 1 else 's' }}</span>
+      <span class="pill ok">{{ tr.counts.approved }} approved</span><span class="pill bad">{{ tr.counts.denied }} denied</span><span class="pill ok">{{ tr.counts.valid }} marked valid</span>
+      <span class="pill off">{{ tr.notes }} with notes</span>
+    </div>
+    <p class="agent-role">Every time you review a recommendation or mark traffic as valid, it is kept here as an example: the situation, what Core recommended, what you decided, and what you wrote. Core reads these before it recommends anything for the same traffic again.</p>
+    <p class="small muted">This is learning from your examples, not retraining the language model. The file is plain JSON, one review per line, ready to use as a dataset later. <a href="/training/raw">Download it</a>.</p>
+  </section>
+  <div class="grid">
+    <section class="card span2">
+      <h2>By situation <small>how often you agreed with Core, per kind of traffic</small></h2>
+      {% if tr.by_case %}<table class="t"><thead><tr><th>Situation</th><th>Approved</th><th>Denied</th><th>Marked valid</th></tr></thead>
+        <tbody>{% for name, c in tr.by_case %}<tr><td>{{ name }}</td><td class="mono small">{{ c.approved }}</td><td class="mono small">{{ c.denied }}</td><td class="mono small">{{ c.valid }}</td></tr>{% endfor %}</tbody></table>
+      {% else %}<div class="muted">No reviews yet. Open the firewall log, choose <b>Investigate</b> on a line, and review the recommendation.</div>{% endif %}
+    </section>
+    <section class="card span2">
+      <h2>Every review <small>newest first</small></h2>
+      {% if tr.rows %}<table class="t"><thead><tr><th>Time (UTC)</th><th>By</th><th>Traffic</th><th>Decision</th><th>Covers</th><th>Note</th><th></th></tr></thead>
+        <tbody>{% for t in tr.rows %}<tr><td class="mono small">{{ t.time }}</td><td class="small">{{ t.user }}</td>
+          <td class="mono small">{{ nodelink(t.traffic.src, t.traffic.src_name) }} &rarr; {{ nodelink(t.traffic.dst, t.traffic.dst_name) }} {{ portlink(t.traffic.proto, t.traffic.port, (t.traffic.proto ~ ' ' ~ t.traffic.port)|trim) }} <span class="pill {{ 'ok' if t.traffic.kind == 'allow' else 'bad' }}">{{ t.traffic.kind }}</span></td>
+          <td><span class="pill {{ 'ok' if t.decision in ('approved', 'valid') else 'bad' }}">{{ t.decision }}</span>{% if t.decision != 'valid' %}<div class="small muted">{{ t.recommended_title }}</div>{% endif %}</td>
+          <td class="small muted">{{ scopes.get(t.scope, 'this exact traffic') }}</td><td class="small">{{ t.note }}</td>
+          <td><a class="more" href="/investigate/{{ t.line }}">Report &rarr;</a></td></tr>{% endfor %}</tbody></table>
+      {% else %}<div class="muted">Nothing yet.</div>{% endif %}
+    </section>
+  </div>
+</main>
+<footer class="foot">core-console {{ version }} · reads Core's state; never acts on systems</footer>
+<script src="/static/console.js"></script>
+{% endblock %}

@@ -1,0 +1,22 @@
+<div class="tile {{ st.summary.level }}">
+  <span class="k">Containers</span>
+  <span class="v">{{ st.summary.ok }}<small>/{{ st.summary.enabled }} healthy</small></span>
+  <span class="s">{% if st.summary.error %}{{ st.summary.error }}{% elif st.summary.bad %}{{ st.summary.bad }} need attention{% else %}{{ st.summary.planned - st.summary.enabled }} planned, not deployed{% endif %}</span>
+</div>
+<div class="tile {% if inc.counts.high %}bad{% elif inc.counts.medium %}warn{% endif %}">
+  <span class="k">Incidents</span>
+  <span class="v">{{ inc.total }}<small> raised</small></span>
+  <span class="s">{% if inc.counts.high %}{{ inc.counts.high }} high · {% endif %}{% if inc.counts.medium %}{{ inc.counts.medium }} medium · {% endif %}{{ inc.counts.low }} low · {{ fnd.total }} findings</span>
+</div>
+<div class="tile {% if not fw.found %}bad{% endif %}">
+  <span class="k">Firewall, last {{ fw.scanned }} log lines</span>
+  <span class="v"><span class="ok-t">{{ fw.counts.allow }}</span><small> allowed · </small><span class="bad-t">{{ fw.counts.drop }}</span><small> dropped</small></span>
+  <span class="s">{% if not fw.found %}no log yet at {{ fw.path }}{% elif fw.age is not none %}last entry {{ fw.age }}s ago{% endif %}</span>
+</div>
+<div class="tile {% if hist[0] and hist[0][0].level != 'ok' %}{{ hist[0][0].level }}{% endif %}">
+  <span class="k">Last deploy</span>
+  {% if hist[0] %}
+  <span class="v">{{ hist[0][0].action }} <small>{{ hist[0][0].result }}</small></span>
+  <span class="s">{{ hist[0][0].time }} · {{ hist[0][0].user }}</span>
+  {% else %}<span class="v">-</span><span class="s">no history yet</span>{% endif %}
+</div>

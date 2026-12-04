@@ -1,0 +1,125 @@
+{% extends "base.html" %}
+{% import "_netmacros.html" as nm %}
+{% block title %}{{ meta.label }} · Core Console{% endblock %}
+{% block bodyattrs %} data-tabs-key="core.log.tab"{% endblock %}
+{% block body %}
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true"></span>NetStateData <b>Core</b></div>
+  <div class="top-mid">{{ project }} · local only</div>
+  <div class="top-right">
+    <span class="live" id="live">live · <span id="stamp">{{ now }}</span></span>
+    <span class="user">{{ user }}</span>
+    <form method="post" action="/logout"><button class="link">Sign out</button></form>
+  </div>
+</header>
+
+<main class="wrap">
+  <p class="crumbs"><a href="/">&larr; Dashboard</a>
+    <span class="muted"> · other logs:</span>
+    {% for key, s in stores.items() %}{% if key != store %} <a href="/log/{{ key }}">{{ s.label }}</a>{% endif %}{% endfor %}</p>
+  <section class="agent-head card">
+    <div class="agent-title"><h1>{{ meta.label }}</h1>
+      <span class="pill off">{{ rep.total }} {{ meta.one }}{{ '' if rep.total == 1 else ('ies' if meta.one.endswith('y') else 's') }}</span>
+      {% if rep.chained %}{% if rep.breaks %}<span class="pill bad">chain broken</span>{% elif rep.total %}<span class="pill ok">chain verified</span>{% endif %}{% endif %}
+    </div>
+    <p class="agent-role">{{ meta.about }}</p>
+    {% if rep.first %}<div class="agent-facts small muted"><span>From <b class="mono">{{ rep.first }}</b> to <b class="mono">{{ rep.last }}</b></span></div>{% endif %}
+    {% for b in rep.breaks %}<div class="notice bad">The hash chain in <b>{{ b.file }}</b> breaks at record {{ b.at }} of {{ b.of }}: that record, or one before it, was changed or removed.</div>{% endfor %}
+  </section>
+
+  <nav class="tabs" aria-label="This log">
+    <div class="tabgroup"><div class="tabgroup-tabs">
+      <a class="tab" href="#entries" data-tab-link="entries">Entries</a>
+      <a class="tab" href="#report" data-tab-link="report">Report</a>
+      <a class="tab" href="#raw" data-tab-link="raw">Raw files</a>
+    </div></div>
+  </nav>
+
+  <div class="grid">
+    <section class="card span2 tabpane" data-tab="entries">
+      <h2>Entries <small>the whole log, newest first; {% if store != 'firewall' %}open one for its details{% else %}open a line for why it was allowed or dropped{% endif %}</small></h2>
+      <form class="log-filter" method="get" action="/log/{{ store }}">
+        <input type="search" name="q" value="{{ ls.q }}" placeholder="Search: an address, a host, a word..." aria-label="Search this log">
+        <select name="sev" aria-label="Filter">
+          <option value="">{{ 'Allowed and dropped' if store == 'firewall' else 'Any severity' }}</option>
+          {% for v in (['allow', 'drop'] if store == 'firewall' else ['high', 'medium', 'low']) %}<option value="{{ v }}"{% if ls.sev == v %} selected{% endif %}>{{ v }}</option>{% endfor %}
+        </select>
+        {% if store == 'firewall' %}<select name="rev" aria-label="Looked at">
+          <option value="">Looked at or not</option>
+          {% for v, label in [('none', 'Not yet looked at'), ('any', 'Looked at'), ('valid', 'Marked valid')] %}<option value="{{ v }}"{% if rev == v %} selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>{% endif %}
+        {% for k, v in hidden.items() %}{% if k != 'rev' %}<input type="hidden" name="{{ k }}" value="{{ v }}">{% endif %}{% endfor %}
+        <button class="btn" type="submit">Show</button>
+        {% if ls.q or ls.sev or chips %}<a class="more" href="/log/{{ store }}">Clear all</a>{% endif %}
+        <a class="more" href="/log/{{ store }}/csv?q={{ ls.q|urlencode }}&amp;sev={{ ls.sev|urlencode }}{{ extra }}">Download these as CSV</a>
+      </form>
+      {% if chips or ls.sev %}<p class="rm-total"><span class="small muted">Showing only:</span>
+        {% for label, value in chips %}<span class="pill off">{{ label }}: {{ value }}</span>{% endfor %}
+        {% if ls.sev %}<span class="pill {{ 'ok' if ls.sev == 'allow' else ('bad' if ls.sev in ('drop', 'high') else ('warn' if ls.sev == 'medium' else 'off')) }}">{{ {'allow': 'allowed', 'drop': 'dropped'}.get(ls.sev, ls.sev) }}</span>{% endif %}
+      </p>{% endif %}
+      <p class="small muted">{{ ls.matched }} of {{ ls.total }} shown{% if ls.pages > 1 %} · page {{ ls.page }} of {{ ls.pages }}{% endif %}</p>
+      {% if ls.rows %}
+      <table class="t">
+        {% if store == 'firewall' %}
+        <thead><tr><th>Time</th><th></th><th>From</th><th>To</th><th>Proto</th><th>Port</th><th>Looked at</th><th></th></tr></thead>
+        <tbody>{% for e in ls.rows %}<tr>
+          <td class="mono small"><a class="rec-link" href="/fwline/{{ e.line }}" title="Open this line">{{ e.time }}</a></td><td><span class="pill {{ 'ok' if e.kind == 'allow' else 'bad' }}">{{ e.kind }}</span></td>
+          <td class="mono small">{{ nodelink(e.src, e.src_name) }}</td>
+          <td class="mono small">{{ nodelink(e.dst, e.dst_name) }}</td>
+          <td class="mono small">{{ e.proto }}</td><td class="mono small">{{ portlink(e.proto, e.port, e.port) }}</td>
+          <td>{{ nm.review_tag(e) }}</td><td><a class="btn small-btn" href="/investigate/{{ e.line }}" title="A full report on the traffic this line is part of, with a recommended action">Investigate</a></td></tr>{% endfor %}</tbody>
+        {% else %}
+        <thead><tr><th>Time (UTC)</th><th>Sev</th><th>{{ meta.kind|capitalize }}</th><th>What</th><th>From</th><th>{{ meta.who|capitalize }}</th></tr></thead>
+        <tbody>{% for e in ls.rows %}{% set w = e[meta.who] %}<tr>
+          <td class="mono small"><a class="rec-link" href="/record/{{ store }}/{{ e.hash }}">{{ e.time }}</a></td>
+          <td><span class="pill {{ 'bad' if e.severity == 'high' else ('warn' if e.severity == 'medium' else 'off') }}">{{ e.severity or '-' }}</span></td>
+          <td class="small">{{ e[meta.kind] }}</td>
+          <td>{{ e.summary or e.headline or e.bottom_line }}</td>
+          <td class="mono small">{{ nodelink(e.src) }}</td>
+          <td class="mono small muted">{% if w in names %}<a class="agent-link" href="/agent/{{ w }}">{{ w }}</a>{% else %}{{ w }}{% endif %}</td></tr>{% endfor %}</tbody>
+        {% endif %}
+      </table>
+      {% if ls.pages > 1 %}
+      <p class="pager">
+        {% if ls.page > 1 %}<a class="btn" href="/log/{{ store }}?page={{ ls.page - 1 }}&amp;q={{ ls.q|urlencode }}&amp;sev={{ ls.sev|urlencode }}{{ extra }}">&larr; Newer</a>{% endif %}
+        <span class="small muted">page {{ ls.page }} of {{ ls.pages }}</span>
+        {% if ls.page < ls.pages %}<a class="btn" href="/log/{{ store }}?page={{ ls.page + 1 }}&amp;q={{ ls.q|urlencode }}&amp;sev={{ ls.sev|urlencode }}{{ extra }}">Older &rarr;</a>{% endif %}
+      </p>
+      {% endif %}
+      {% else %}<div class="muted">{% if ls.total %}Nothing matches that search.{% else %}This log is empty so far.{% endif %}</div>{% endif %}
+    </section>
+
+    <section class="card span2 tabpane report" data-tab="report">
+      <h2>Report <small>the whole log summarised · generated {{ rep.generated }} · use your browser's Print to save it</small></h2>
+      {% if not rep.total %}<div class="muted">Nothing to report yet: this log is empty.</div>{% else %}
+      <table class="t kv"><tbody>
+        <tr><th>Records</th><td>{{ rep.total }}</td></tr>
+        <tr><th>Period covered</th><td class="mono">{{ rep.first }} to {{ rep.last }}</td></tr>
+        {% if rep.chained %}<tr><th>Integrity</th><td>{% if rep.breaks %}<span class="pill bad">chain broken</span> {% for b in rep.breaks %}{{ b.file }} at record {{ b.at }}{% if not loop.last %}; {% endif %}{% endfor %}{% else %}<span class="pill ok">hash chain verified</span> every record follows from the one before{% endif %}</td></tr>{% endif %}
+      </tbody></table>
+      <div class="agent-cols">
+        {% for title, rows in [("By " + ('outcome' if store == 'firewall' else 'severity'), rep.by_severity), ("By " + meta.kind, rep.by_kind), ("By " + ('source address' if store == 'firewall' else meta.who), rep.by_who), ("By " + ('destination' if store == 'firewall' else 'source'), rep.by_source), ("By port", rep.by_port)] %}
+        {% if rows %}<div><h3>{{ title }}</h3><table class="t"><tbody>{% for k, n in rows %}<tr><td class="mono small">{{ k }}</td><td class="mono small num">{{ n }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+        {% endfor %}
+      </div>
+      <h3>By day</h3>
+      <table class="t"><tbody>{% for d in rep.by_day %}<tr><td class="mono small">{{ d.day }}</td><td class="mono small num">{{ d.n }}</td><td class="bar-cell"><progress class="rm-bar wide" value="{{ d.n }}" max="{{ (rep.by_day|map(attribute='n')|max) }}">{{ d.pct }}%</progress></td></tr>{% endfor %}</tbody></table>
+      {% endif %}
+    </section>
+
+    <section class="card span2 tabpane" data-tab="raw">
+      <h2>Raw files <small>the log exactly as it was written, complete</small></h2>
+      {% if rep.files %}
+      <table class="t">
+        <thead><tr><th>File</th><th>Size</th><th>Last written (UTC)</th><th></th></tr></thead>
+        <tbody>{% for f in rep.files %}<tr><td class="mono">{{ f.name }}</td><td class="mono small">{{ '{:,}'.format(f.bytes) }} bytes</td><td class="mono small">{{ f.modified }}</td>
+          <td><a class="btn" href="/log/{{ store }}/raw?file={{ f.name|urlencode }}">Download</a></td></tr>{% endfor %}</tbody>
+      </table>
+      <p class="small muted">{% if store == 'firewall' %}Plain text, one line per connection.{% else %}One JSON record per line. Each record carries the hash of the one before it (<code>prev</code>) and its own (<code>hash</code>), so the file can be re-verified anywhere.{% endif %} A download is noted in the console's own log.</p>
+      {% else %}<div class="muted">No file yet: nothing has been written to this log.</div>{% endif %}
+    </section>
+  </div>
+</main>
+<footer class="foot">core-console {{ version }} · reads Core's state; never acts on systems</footer>
+<script src="/static/console.js"></script>
+{% endblock %}

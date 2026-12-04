@@ -1,0 +1,18 @@
+{% if inc.broken %}<div class="notice bad">Hash chain broken in the incidents log. A record was changed or removed.</div>{% endif %}
+{% if not inc.found %}<div class="muted">No incidents yet. Triage raises one when it correlates findings from a source.</div>{% endif %}
+{% if inc.events %}
+<table class="t">
+  <thead><tr><th>Time (UTC)</th><th>Sev</th><th>What</th><th>From</th><th>Route</th></tr></thead>
+  <tbody>
+  {% for e in inc.events %}
+  <tr>
+    <td class="mono small">{% if e.hash %}<a class="rec-link" href="/record/incidents/{{ e.hash }}" title="Open this incident">{{ e.time }}</a>{% else %}{{ e.time }}{% endif %}</td>
+    <td><span class="pill {{ 'bad' if e.severity == 'high' else ('warn' if e.severity == 'medium' else 'off') }}">{{ e.severity }}</span></td>
+    <td><b>{{ e.category }}</b> &middot; {{ e.summary }}</td>
+    <td class="mono">{{ nodelink(e.src) }}</td>
+    <td class="mono small muted">{{ e.route|join(', ') }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}

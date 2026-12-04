@@ -1,0 +1,35 @@
+{% if not bl.found %}<div class="muted">No baseline yet. Red probes the managed hosts and records what each exposes; accept a snapshot to make it the baseline.</div>{% endif %}
+{% if bl.hosts %}
+<table class="t">
+  <thead><tr><th>Host</th><th>Status</th><th>Exposes now</th><th>Baseline</th><th></th></tr></thead>
+  <tbody>
+  {% for h in bl.hosts %}
+  <tr>
+    <td class="mono">{{ nodelink(h.ip, h.name) }}</td>
+    <td>
+      {% if h.status == 'pending' %}<span class="pill off">no baseline</span>
+      {% elif h.status == 'processing' %}<span class="pill warn">processing</span>
+      {% elif h.status == 'drift' %}<span class="pill bad">drift</span>
+      {% else %}<span class="pill ok">as expected</span>{% endif %}
+    </td>
+    <td class="mono small">{% for p in h.observed %}{{ portlink('tcp', p, p) }}{% if not loop.last %}, {% endif %}{% else %}none{% endfor %}
+      {% if h.leaking %}<div><span class="pill bad">leaking</span> <span class="mono">{% for p in h.leaking %}{{ portlink('tcp', p, p) }}{% if not loop.last %}, {% endif %}{% endfor %}</span></div>{% endif %}
+      {% if h.closed %}<div><span class="pill warn">closed</span> <span class="mono">{{ h.closed|join(', ') }}</span></div>{% endif %}
+    </td>
+    <td class="mono small">{% if h.accepted is none %}<span class="muted">not set</span>{% else %}{{ h.accepted|join(', ') or 'none' }}{% if h.accepted_by %} <span class="muted">by {{ h.accepted_by }}</span>{% endif %}{% endif %}</td>
+    <td>
+      {% if h.status == 'processing' %}
+        <button class="btn" disabled>Processing...</button>
+        {% if h.waiting > 120 %}<div class="small muted">Red hasn't applied this after 2 minutes. Check that agt-red-emulator is running.</div>
+        {% else %}<div class="small muted">Recorded. Red applies it on its next check.</div>{% endif %}
+      {% elif h.status == 'pending' %}
+        <form method="post" action="/baseline-accept"><input type="hidden" name="host" value="{{ h.name }}">{% if back %}<input type="hidden" name="next" value="{{ back }}">{% endif %}<button class="btn approve" data-busy="Processing...">Accept baseline</button></form>
+      {% elif h.status == 'drift' %}
+        <form method="post" action="/baseline-accept"><input type="hidden" name="host" value="{{ h.name }}">{% if back %}<input type="hidden" name="next" value="{{ back }}">{% endif %}<button class="btn" data-busy="Processing...">Accept as new baseline</button></form>
+      {% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}

@@ -1,0 +1,290 @@
+# =====================================================================
+# Core manifest: DEFAULTS
+#
+# Deploy-Core.ps1 builds core-manifest.yaml from this file the first time
+# it runs (it asks you for each {{...}} value). After that, edit
+# core-manifest.yaml, never this file. Generated files (.env,
+# compose\core.compose.yaml, compose\fw-rules.v4) come from
+# core-manifest.yaml: never edit them.
+#
+# Core is self-contained: its own segments, its own firewall, and a small
+# demo network for the agents to watch. It uses nothing from the lab.
+# =====================================================================
+
+manifest_version: 16
+
+project:
+  name: netstate-core                 # Docker Compose project name
+
+# ---------------------------------------------------------------------
+# Naming convention (Framework Spec 2.1). Every name is checked against these.
+#   core-*  Core itself      net-*  the network Core manages      agt-*  agents
+# ---------------------------------------------------------------------
+naming:
+  agent:   '^agt-(white|blue|yellow|red|purple)-[a-z0-9]+(-[a-z0-9]+)*$'   # agt-<team>-<role>
+  core:    '^core-[a-z0-9]+(-[a-z0-9]+)*$'                                 # core-<role>
+  mcp:     '^core-mcp-[a-z0-9]+(-[a-z0-9]+)*$'                             # core-mcp-<domain>
+  managed: '^net-[a-z0-9]+(-[a-z0-9]+)*$'                                  # net-<role>
+  network: '^(core|net)-[a-z0-9]+$'                                        # core-<segment> or net-<segment>
+
+# ---------------------------------------------------------------------
+# Paths: written to .env. Moving storage later = change a value here.
+# ---------------------------------------------------------------------
+paths:
+  CORE_ROOT:        '{{CORE_ROOT}}'          # the build folder (image sources, generated files)
+  CORE_DATA_ROOT:   '{{CORE_DATA_ROOT}}'     # all Core state and logs (bind mounts, backed up)
+  CORE_CONFIG_ROOT: '{{CORE_CONFIG_ROOT}}'   # policy rules, runbooks, settings (in git)
+  BACKUPS_ROOT:     '{{BACKUPS_ROOT}}'       # backup manifest and history (read-only to Core); may be empty
+  DOCKER_SOCKET:    '/var/run/docker.sock'   # only core-dockerproxy mounts it (read-only view for the console)
+
+reserved_ranges:                       # never used by Core, so other projects can run beside it
+  - 10.10.0.0/16                       # The NetState Lab Network
+  - 10.20.0.0/16                       # Azure tier (agent-lab phase plan)
+
+# ---------------------------------------------------------------------
+# Segments. Created by Deploy-Core.ps1. routed = no address translation,
+# so no internet. Docker's gateway sits at .254 so core-fw can be .1.
+# ---------------------------------------------------------------------
+networks:
+  core-mgmt: { subnet: '{{BLOCK}}.0.0/24',  mode: routed, role: management }   # Core: Hermes, models, MCP, agents
+  net-lan:   { subnet: '{{BLOCK}}.10.0/24', mode: routed, role: managed }      # managed network: users
+  net-dmz:   { subnet: '{{BLOCK}}.20.0/24', mode: routed, role: managed }      # managed network: services
+  core-egress: { mode: nat, internet: true, role: egress }                     # only egress_container joins this
+  # front: carries the console's browser port to 127.0.0.1 and nothing else. A routed
+  # segment can't publish a port, so the console has this second leg. No masquerade,
+  # so no internet; only console_container joins it.
+  core-front:  { subnet: '{{BLOCK}}.250.0/24', mode: nat, internet: false, role: front }
+
+rules:
+  egress_container: agt-white-egress   # the only container allowed on an internet network
+  gpu_container: core-models           # the only container allowed the GPU
+  firewall_container: core-fw          # the only container on more than one internal segment
+  console_container: core-console      # the only container that publishes a port (127.0.0.1) or joins front
+  docker_proxy_container: core-dockerproxy   # the only container that mounts the Docker socket (read-only view)
+  prober_container: agt-red-emulator   # Red, the baseline watcher: gets RED_TARGETS (managed hosts to probe)
+  monitor_container: agt-blue-monitor  # the Monitor: gets KNOWN_PROBERS (Red's address) so Red isn't flagged as a scan
+  health_container: agt-yellow-health  # the Health Checker: gets HEALTH_CHECKS (the services its firewall rules allow it to probe)
+  orchestrator_container: core-orchestrator   # the engine the console talks to (Orchestrator contract); point at core-orchestrator-stub, core-hermes or another to swap
+  orchestrator_model: qwen2.5:1.5b       # the brain core-orchestrator uses in core-models; swap it here (e.g. hermes3:3b), no rebuild
+  gateway_container: agt-white-egress  # the model gateway (LiteLLM): the one way to a hosted model; off until -Action Gateway
+  host_reserve_gb: 4                   # keep this much of Docker's memory free
+
+# ---------------------------------------------------------------------
+# Hosted models (optional). Core's own model is local and stays the default;
+# nothing here is used until you run Deploy-Core.ps1 -Action Gateway.
+# name: what the console's model picker shows. model: LiteLLM's provider/model id.
+# key: the variable in secrets/gateway.env that holds the provider's API key
+#      (-Action Gateway asks for it; it is never written here or to git).
+# redact: true (default) swaps host names and addresses for placeholders before
+#      a question leaves this machine, and puts them back in the answer.
+# Example:
+#   hosted:
+#     - { name: claude, model: 'anthropic/claude-sonnet-5-5', key: ANTHROPIC_API_KEY, redact: true }
+#     - { name: gpt,    model: 'openai/gpt-5',                key: OPENAI_API_KEY,    redact: true }
+# ---------------------------------------------------------------------
+models:
+  hosted: []
+
+# ---------------------------------------------------------------------
+# Images Core builds itself (Deploy-Core.ps1 -Action Build, or Up builds
+# any that are missing). Source: images\<name>\Dockerfile in CORE_ROOT.
+# ---------------------------------------------------------------------
+images:
+  prefix: netstate-core                # local tag: netstate-core/<name>:<version>
+  base: 'debian:trixie-slim'           # base for every Core-built image [verify: pin a digest]
+
+# ---------------------------------------------------------------------
+# Firewall policy (core-fw). Only what's listed crosses between segments;
+# each new connection is logged CORE-ALLOW. Everything else, in every
+# direction, is logged CORE-DROP and dropped. from/to: a segment or a container.
+# ---------------------------------------------------------------------
+firewall:
+  log_folder: 'CORE_DATA_ROOT/logs/core-fw'    # fw.log lands here
+  allow:
+    - { from: net-lan,           to: net-server, protocol: tcp,  ports: [22, 80], why: 'users reach services' }
+    - { from: agt-yellow-health, to: net-server, protocol: tcp,  ports: [22, 80], why: 'health checks' }
+    - { from: agt-yellow-health, to: net-server, protocol: icmp,                  why: 'health checks' }
+    - { from: agt-yellow-health, to: net-client, protocol: icmp,                  why: 'health checks' }
+
+# ---------------------------------------------------------------------
+# Containers. image: pinned (name:version or @digest) before enabling.
+# memory: Docker limit (e.g. 256m, 2g). profile: core | red.
+# networks: <segment>: <host number in that /24>; core-egress takes 0.
+#   core-mgmt blocks: .1 core-fw, .5 console (also core-front .5), .15 docker proxy, .10-.29 infrastructure, .30-.39 MCP,
+#   .50-.59 White, .60-.69 Blue, .70-.79 Yellow, .80-.89 Purple.
+#   net-lan / net-dmz: .1 core-fw, .10-.49 managed hosts, .13 Red.
+# mounts: '<VARIABLE>/<subpath>:<container path>[:ro]'
+# env_file: '<VARIABLE>/<subpath>' secrets file kept out of git (e.g. the console login)
+# health: a URL inside the container that answers when it's ready (Docker health check)
+# command: arguments passed to the image's own start command (a list)
+# kind: core | mcp | agent | managed. Managed hosts act like ordinary machines
+# (writable file system, normal rights); everything else is locked down.
+# ---------------------------------------------------------------------
+containers:
+  # ---- Core's firewall: on every internal segment
+  - name: core-fw
+    kind: core
+    enabled: true
+    build: core-fw
+    image: 'netstate-core/core-fw:0.1.0'
+    memory: 128m
+    profile: core
+    networks: { core-mgmt: 1, net-lan: 1, net-dmz: 1 }
+    cap_add: [NET_ADMIN, NET_RAW]
+    sysctls: { net.ipv4.ip_forward: 1 }
+    tmpfs: [/tmp, /run]
+    mounts: ['CORE_DATA_ROOT/logs/core-fw:/logs', 'CORE_ROOT/compose/fw-rules.v4:/etc/core-fw/rules.v4:ro']
+
+  # ---- The managed demo network
+  - name: net-server
+    kind: managed
+    enabled: true
+    build: net-server
+    image: 'netstate-core/net-server:0.1.0'
+    memory: 256m
+    profile: core
+    networks: { net-dmz: 10 }
+    cap_add: [NET_ADMIN]
+    mounts: ['CORE_DATA_ROOT/logs/net-server:/logs']
+  - name: net-client
+    kind: managed
+    enabled: true
+    build: net-client
+    image: 'netstate-core/net-client:0.1.0'
+    memory: 128m
+    profile: core
+    networks: { net-lan: 11 }
+    cap_add: [NET_ADMIN]
+    mounts: []
+
+  # ---- Core infrastructure
+  # The management console: http://127.0.0.1:8080 (login: Deploy-Core.ps1 -Action Login)
+  - name: core-console
+    kind: core
+    enabled: true
+    build: core-console
+    image: 'netstate-core/core-console:0.1.0'
+    memory: 256m
+    profile: core
+    networks: { core-mgmt: 5, core-front: 5 }
+    publish: ['127.0.0.1:8080:8080']   # the only published port in Core
+    env_file: 'CORE_ROOT/secrets/core-console.env'
+    health: 'http://127.0.0.1:8080/health'
+    mounts: ['CORE_DATA_ROOT/console:/data', 'CORE_DATA_ROOT/logs:/core/logs:ro', 'CORE_DATA_ROOT/findings:/core/findings:ro', 'CORE_DATA_ROOT/incidents:/core/incidents:ro', 'CORE_DATA_ROOT/audit:/core/audit:ro', 'CORE_DATA_ROOT/proposals:/core/proposals:ro', 'CORE_DATA_ROOT/briefs:/core/briefs:ro', 'CORE_DATA_ROOT/baseline:/core/baseline:ro', 'CORE_ROOT/core-manifest.yaml:/core/manifest.yaml:ro', 'CORE_DATA_ROOT/deploy-history.jsonl:/core/deploy-history.jsonl:ro']
+  # Read-only, filtered container status for the console (and later White and Blue)
+  - name: core-dockerproxy
+    kind: core
+    enabled: true
+    build: core-dockerproxy
+    image: 'netstate-core/core-dockerproxy:0.1.0'
+    memory: 64m
+    profile: core
+    networks: { core-mgmt: 15 }
+    health: 'http://127.0.0.1:8000/health'
+    mounts: ['DOCKER_SOCKET:/var/run/docker.sock:ro']
+  # Core's own orchestrator engine (the Orchestrator contract: GET /health, POST /chat).
+  # It calls core-models for reasoning, routes and briefs, and never acts on a host. This
+  # is what orchestrator_container points at; the model it uses is rules.orchestrator_model.
+  - name: core-orchestrator
+    kind: core
+    enabled: true
+    build: core-orchestrator
+    image: 'netstate-core/core-orchestrator:0.1.0'
+    memory: 256m
+    profile: core
+    networks: { core-mgmt: 12 }
+    health: 'http://127.0.0.1:8000/health'
+    mounts: ['CORE_DATA_ROOT/findings:/core/findings:ro', 'CORE_DATA_ROOT/incidents:/core/incidents:ro', 'CORE_DATA_ROOT/proposals:/core/proposals:ro', 'CORE_DATA_ROOT/baseline:/core/baseline:ro']
+  # The placeholder engine, kept as a fallback/reference; disabled now the real engine is in.
+  - name: core-orchestrator-stub
+    kind: core
+    enabled: false
+    build: core-orchestrator-stub
+    image: 'netstate-core/core-orchestrator-stub:0.1.0'
+    memory: 128m
+    profile: core
+    networks: { core-mgmt: 11 }
+    health: 'http://127.0.0.1:8000/health'
+    mounts: []
+  - name: core-hermes
+    kind: core
+    enabled: false
+    image: 'nousresearch/hermes-agent:[TBD]'
+    memory: 2g
+    profile: core
+    networks: { core-mgmt: 10 }
+    mounts: ['CORE_DATA_ROOT/hermes:/opt/data']
+  # The model runtime (Ollama): runs whatever model the orchestrator engine uses as its
+  # brain. On the GPU (the only container allowed it). No internet on core-mgmt, so models
+  # are fetched into the models volume out-of-band: Deploy-Core.ps1 -Action PullModel -Model <name>.
+  # memory sized for a small/mid model served on the GPU; raise it (and Docker's memory) for a
+  # larger model run on CPU/RAM.
+  - name: core-models
+    kind: core
+    enabled: true
+    build: core-models                 # Ollama 0.40.11 with the orchestrator's model baked in (images/core-models)
+    image: 'netstate-core/core-models:0.1.0'
+    memory: 6g
+    gpu: {{GPU}}                         # true = NVIDIA GPU (asked at Init); false = CPU
+    profile: core
+    networks: { core-mgmt: 20 }
+    mounts: ['CORE_DATA_ROOT/models:/root/.ollama']
+
+  # ---- Shared MCP servers
+  # Log functions for Blue (Read-LogSlice, Get-NewEvents): read-only on the logs
+  - name: core-mcp-logs
+    kind: mcp
+    enabled: true
+    build: core-mcp-logs
+    image: 'netstate-core/core-mcp-logs:0.1.0'
+    memory: 128m
+    profile: core
+    networks: { core-mgmt: 30 }
+    health: 'http://127.0.0.1:8000/health'
+    mounts: ['CORE_DATA_ROOT/logs:/logs:ro']
+  - name: core-mcp-runbooks
+    kind: mcp
+    enabled: false
+    image: '[TBD]'
+    memory: 128m
+    profile: core
+    networks: { core-mgmt: 31 }
+    mounts: ['CORE_CONFIG_ROOT/runbooks:/runbooks:ro']
+
+  # ---- Wave 1 agents
+  # White's Audit Logger: the only writer of the audit log; mirrors findings and incidents
+  - { name: agt-white-audit,        kind: agent, team: white,  enabled: true,  build: agt-white-audit, image: 'netstate-core/agt-white-audit:0.1.0', memory: 128m, profile: core, networks: { core-mgmt: 50 }, health: 'http://127.0.0.1:8000/health', mounts: ['CORE_DATA_ROOT/audit:/audit', 'CORE_DATA_ROOT/findings:/findings:ro', 'CORE_DATA_ROOT/incidents:/incidents:ro', 'CORE_DATA_ROOT/proposals:/proposals:ro', 'CORE_DATA_ROOT/agents/agt-white-audit:/state'] }
+  # White's Policy Checker: gates a proposal before it can be approved (Test-PolicyCompliance)
+  - { name: agt-white-policy,        kind: agent, team: white,  enabled: true,  build: agt-white-policy, image: 'netstate-core/agt-white-policy:0.1.0', memory: 128m, profile: core, networks: { core-mgmt: 51 }, health: 'http://127.0.0.1:8000/health', mounts: ['CORE_CONFIG_ROOT/policy:/policy:ro', 'CORE_DATA_ROOT/proposals:/proposals:ro'] }
+  # The model gateway: LiteLLM (MIT, BerriAI) in the Egress Gatekeeper slot. The only container
+  # with a way out. Disabled until Deploy-Core.ps1 -Action Gateway pulls this exact version,
+  # verifies its signature, pins it by digest here and stores the keys in secrets/.
+  - name: agt-white-egress
+    kind: agent
+    team: white
+    enabled: false
+    image: 'ghcr.io/berriai/litellm:v1.108.23'   # the 1.108 long-term-support line
+    memory: 1g
+    profile: core
+    networks: { core-mgmt: 52, core-egress: 0 }
+    command: ['--config', '/app/config.yaml', '--port', '4000']
+    tmpfs: [/tmp, /.cache]
+    env_file: 'CORE_ROOT/secrets/gateway.env'
+    mounts: ['CORE_ROOT/compose/litellm.config.yaml:/app/config.yaml:ro']
+  # White's Decision Briefer: one short brief per proposal (the incident, the fix, the policy verdict) for the console's decision step; reads proposals and incidents, asks the Policy Checker, writes only briefs
+  - { name: agt-white-briefer,      kind: agent, team: white,  enabled: true,  build: agt-white-briefer, image: 'netstate-core/agt-white-briefer:0.1.0', memory: 256m, profile: core, networks: { core-mgmt: 53 }, mounts: ['CORE_DATA_ROOT/incidents:/incidents:ro', 'CORE_DATA_ROOT/proposals:/proposals:ro', 'CORE_DATA_ROOT/briefs:/briefs', 'CORE_DATA_ROOT/agents/agt-white-briefer:/state'] }
+  - { name: agt-white-backup,       kind: agent, team: white,  enabled: false, image: '[TBD]', memory: 128m, profile: core, networks: { core-mgmt: 54 }, mounts: ['BACKUPS_ROOT:/backups:ro'] }
+  # Blue's Monitor: reads fw.log via core-mcp-logs, raises findings (rules now, model later)
+  - { name: agt-blue-monitor,       kind: agent, team: blue,   enabled: true,  build: agt-blue-monitor, image: 'netstate-core/agt-blue-monitor:0.1.0', memory: 128m, profile: core, networks: { core-mgmt: 60 }, mounts: ['CORE_DATA_ROOT/agents/agt-blue-monitor:/state', 'CORE_DATA_ROOT/findings:/findings'] }
+  # Blue's Triage: correlates the Monitor's findings by source, rates them, raises incidents
+  - { name: agt-blue-triage,        kind: agent, team: blue,   enabled: true,  build: agt-blue-triage, image: 'netstate-core/agt-blue-triage:0.1.0', memory: 128m, profile: core, networks: { core-mgmt: 61 }, mounts: ['CORE_DATA_ROOT/agents/agt-blue-triage:/state', 'CORE_DATA_ROOT/findings:/findings:ro', 'CORE_DATA_ROOT/incidents:/incidents'] }
+  # Agents named as a firewall 'from' get NET_ADMIN so their own start-up can
+  # add their route via core-fw (given as CORE_ROUTES); the firewall still limits them.
+  # Yellow's Health Checker: connects to the services the firewall allows it (SSH, web on managed hosts), records up/down and latency, raises a finding when one that should be up is down.
+  # Like the console it starts as root to set its route (NET_ADMIN), then drops to its user (SETUID, SETGID for that drop); its checks are plain TCP connects and need nothing.
+  - { name: agt-yellow-health,      kind: agent, team: yellow, enabled: true,  build: agt-yellow-health, image: 'netstate-core/agt-yellow-health:0.1.0', memory: 128m, profile: core, networks: { core-mgmt: 70 }, cap_add: [NET_ADMIN, SETUID, SETGID], mounts: ['CORE_DATA_ROOT/agents/agt-yellow-health:/state', 'CORE_DATA_ROOT/findings:/findings'] }
+  # Yellow's Remediation Proposer: turns a high incident into a proposed fix with its undo (unrun)
+  - { name: agt-yellow-remediation, kind: agent, team: yellow, enabled: true,  build: agt-yellow-remediation, image: 'netstate-core/agt-yellow-remediation:0.1.0', memory: 128m, profile: core, networks: { core-mgmt: 71 }, mounts: ['CORE_CONFIG_ROOT/runbooks:/runbooks:ro', 'CORE_DATA_ROOT/incidents:/incidents:ro', 'CORE_DATA_ROOT/proposals:/proposals', 'CORE_DATA_ROOT/agents/agt-yellow-remediation:/state'] }
+  # Red's baseline watcher: probes the managed hosts lightly, raises drift (leaking/closed ports).
+  # Recon only. Always on (profile core); an offensive Red in the 'red' profile can be added later.
+  - { name: agt-red-emulator,       kind: agent, team: red,    enabled: true,  build: agt-red-emulator, image: 'netstate-core/agt-red-emulator:0.1.0', memory: 128m, profile: core, networks: { net-lan: 13 }, cap_add: [NET_ADMIN, NET_RAW], mounts: ['CORE_DATA_ROOT/findings:/findings', 'CORE_DATA_ROOT/baseline:/baseline', 'CORE_DATA_ROOT/audit:/audit:ro', 'CORE_DATA_ROOT/agents/agt-red-emulator:/state'] }

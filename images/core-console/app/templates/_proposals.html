@@ -1,0 +1,58 @@
+{% if prop.broken %}<div class="notice bad">The proposals chain is broken. A proposal was changed or removed.</div>{% endif %}
+{% if not prop.found or not prop.entries %}<div class="muted">No proposals yet. Yellow proposes a fix when Triage raises an incident routed to it.</div>{% endif %}
+{% for p in prop.entries %}
+<div class="proposal">
+  <div class="proposal-head">
+    <span class="pill {{ 'bad' if p.severity == 'high' else ('warn' if p.severity == 'medium' else 'off') }}">{{ p.severity }}</span>
+    <b>{% if p.ref %}<a class="rec-link" href="/record/proposals/{{ p.ref }}" title="Open this proposal">{{ p.summary }}</a>{% else %}{{ p.summary }}{% endif %}</b>
+    <span class="pill {{ 'ok' if p.reversible else 'bad' }}">{{ 'reversible' if p.reversible else 'no undo' }}</span>
+    {% if p.status == 'proposed' %}
+      <span class="pill off">proposed</span>
+    {% elif p.status == 'approved' %}
+      <span class="pill ok">approved by {{ p.decided_by }}</span>
+    {% elif p.status == 'rejected' %}
+      <span class="pill bad">rejected by {{ p.decided_by }}</span>
+    {% elif p.status == 'done' %}
+      <span class="pill ok">run by {{ p.decided_by }}</span>
+    {% endif %}
+    <span class="muted small">{{ p.decided_time or p.time }} &middot; {{ p.agent }}</span>
+  </div>
+
+  {% if p.brief %}
+  <div class="brief">
+    <div class="brief-bottom">{{ p.brief.bottom_line }}</div>
+    <dl class="brief-lines">
+      {% for ln in p.brief.lines %}<dt>{{ ln.label }}</dt><dd>{{ ln.text }}</dd>{% endfor %}
+    </dl>
+    <div class="muted small">Decision brief &middot; {{ p.brief.agent }}</div>
+  </div>
+  {% endif %}
+
+  {% if p.status == 'proposed' and p.policy and not p.policy.pass %}
+    <div class="notice warn">Policy blocks approval: {{ p.policy.reason }}{% if not p.policy.known %} (the Policy Checker is unreachable){% endif %}</div>
+  {% endif %}
+
+  <ol class="steps">
+    {% for s in p.steps %}
+    <li>
+      <div>{{ s.describe }}{% if not s.changes %} <span class="pill off">review only</span>{% endif %}</div>
+      <div class="cmd"><span class="cmd-k">run</span> <code>{{ s.run }}</code></div>
+      {% if s.changes %}<div class="cmd"><span class="cmd-k undo">undo</span> <code>{{ s.undo }}</code></div>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+
+  <div class="decide">
+    {% if p.status == 'proposed' %}
+      {% if p.policy and p.policy.pass %}
+        <form method="post" action="/decide"><input type="hidden" name="ref" value="{{ p.ref }}"><input type="hidden" name="decision" value="approve"><button class="btn approve">Approve</button></form>
+      {% endif %}
+      <form method="post" action="/decide"><input type="hidden" name="ref" value="{{ p.ref }}"><input type="hidden" name="decision" value="reject"><button class="btn reject">Reject</button></form>
+    {% elif p.status == 'approved' %}
+      <span class="muted small">Run the steps above by hand, then:</span>
+      <form method="post" action="/decide"><input type="hidden" name="ref" value="{{ p.ref }}"><input type="hidden" name="decision" value="done"><button class="btn approve">Mark run</button></form>
+      <form method="post" action="/decide"><input type="hidden" name="ref" value="{{ p.ref }}"><input type="hidden" name="decision" value="reject"><button class="btn reject">Reject</button></form>
+    {% endif %}
+  </div>
+</div>
+{% endfor %}

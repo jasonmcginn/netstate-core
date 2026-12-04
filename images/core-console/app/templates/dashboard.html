@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block body %}
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true"></span>NetStateData <b>Core</b></div>
+  <div class="top-mid">{{ st.project }} · local only</div>
+  <div class="top-right">
+    <span class="live" id="live" title="Panels refresh every 5 seconds">live · <span id="stamp">{{ now }}</span></span>
+    <span class="user">{{ user }}</span>
+    <form method="post" action="/logout"><button class="link">Sign out</button></form>
+  </div>
+</header>
+
+<main class="wrap">
+  <section id="summary" data-panel="summary" class="summary">{% include "_summary.html" %}</section>
+
+  <nav class="tabs" id="tabs" data-panel="tabs" aria-label="Sections">{% include "_tabs.html" %}</nav>
+
+  <div class="grid">
+    <section class="card span2 tabpane" data-tab="containers">
+      <h2>Containers <small>manifest vs. running</small></h2>
+      <div id="status" data-panel="status">{% include "_status.html" %}</div>
+    </section>
+
+    <section class="card span2 tabpane" data-tab="firewall">
+      <h2>Firewall <small>{{ fw.fw }}: default deny, every drop logged</small> <a class="more" href="/log/firewall">Full history, report and raw log &rarr;</a></h2>
+      <div id="firewall" data-panel="firewall">{% include "_firewall.html" %}</div>
+    </section>
+    <section class="card span2 tabpane" data-tab="baseline">
+      <h2>Baseline <small>Red: what each host exposes vs. the accepted snapshot</small></h2>
+      <div id="baseline" data-panel="baseline">{% include "_baseline.html" %}</div>
+    </section>
+    <section class="card span2 tabpane" data-tab="incidents">
+      <h2>Incidents <small>Triage: findings correlated by source and rated</small> <a class="more" href="/log/incidents">Full history, report and raw log &rarr;</a></h2>
+      <div id="incidents" data-panel="incidents">{% include "_incidents.html" %}</div>
+    </section>
+    <section class="card span2 tabpane" data-tab="proposals">
+      <h2>Proposals <small>Yellow: a fix for a high incident, with its undo, unrun</small> <a class="more" href="/log/proposals">Full history, report and raw log &rarr;</a></h2>
+      <div id="proposals" data-panel="proposals">{% include "_proposals.html" %}</div>
+    </section>
+    <section class="card span2 tabpane" data-tab="findings">
+      <h2>Findings <small>what Blue has raised from the logs</small> <a class="more" href="/log/findings">Full history, report and raw log &rarr;</a></h2>
+      <div id="findings" data-panel="findings">{% include "_findings.html" %}</div>
+    </section>
+    <section class="card span2 tabpane" data-tab="audit">
+      <h2>Audit log <small>White: every finding, incident and decision, hash-chained</small> <a class="more" href="/log/audit">Full history, report and raw log &rarr;</a></h2>
+      <div id="audit" data-panel="audit">{% include "_audit.html" %}</div>
+    </section>
+
+    <section class="card span2 tabpane" data-tab="open-items">
+      <h2>Open items <small>what is done, what is left to do, and what is planned, by area</small></h2>
+      {% include "_roadmap.html" %}
+    </section>
+
+    <section class="card span2 tabpane talkpage" data-tab="talk">
+      <h2>Talk to Core <small>ask the orchestrator about what Core is seeing; it reads live state and never acts</small></h2>
+      {% with cid = "page" %}{% include "_chat.html" %}{% endwith %}
+    </section>
+
+    <section class="card span2 tabpane" data-tab="history">
+      <h2>Deploy history <small>Build, Up and Down</small></h2>
+      <div id="history" data-panel="history">{% include "_history.html" %}</div>
+    </section>
+
+    <section class="card span2 tabpane" data-tab="next">
+      <h2>Coming next <small>panels fill in as each piece is built</small></h2>
+      <ul class="future">
+        {% for f in future %}
+        <li>
+          <div class="future-head"><b>{{ f.title }}</b><span class="pill off">{{ f.state }}</span></div>
+          <p>{{ f.text }}</p>
+          <code>{{ f.source }}</code>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+  </div>
+</main>
+<details class="chatdock" id="chat">
+  <summary class="chat-launch" title="Talk to Core: ask the orchestrator about what Core is seeing">
+    <span class="chat-launch-dot {{ 'ok' if chat.health.ready else ('warn' if chat.health.up else 'bad') }}" aria-hidden="true"></span>
+    <span class="chat-launch-text">Talk to Core</span>
+    {% if topics.pending %}<span class="pill warn">{{ topics.pending }} pending</span>{% endif %}
+    <span class="chat-close" aria-hidden="true">&times;</span>
+  </summary>
+  <div class="chat-window">
+    {% include "_chat.html" %}
+  </div>
+</details>
+<footer class="foot">core-console {{ version }} · reads Core's state; never acts on systems · outside access comes later</footer>
+<script src="/static/console.js"></script>
+{% endblock %}

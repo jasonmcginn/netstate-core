@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% import "_netmacros.html" as nm %}
+{% block title %}{{ key }} · Core Console{% endblock %}
+{% block body %}
+{% include "_top.html" %}
+<main class="wrap">
+  <p class="crumbs"><a href="/#containers">&larr; All containers</a></p>
+  {% if not sg %}<section class="card"><div class="notice warn"><b>{{ key }}</b> is not a segment in the manifest.</div></section>{% else %}
+  <section class="agent-head card">
+    <div class="agent-title"><h1>{{ sg.name }}</h1><span class="mono">{{ sg.subnet }}</span><span class="pill off">{{ sg.role }}</span>
+      {% if sg.internet %}<span class="pill warn">internet</span>{% else %}<span class="pill ok">no internet</span>{% endif %}</div>
+    <div class="agent-facts small muted"><span>Mode: <b>{{ sg.mode }}</b></span><span>Members: <b>{{ sg.members|length }}</b></span><span>Traffic crossing the firewall: {{ nm.counts(sg.crossing.allow, sg.crossing.drop) }}</span></div>
+  </section>
+  <div class="grid">
+    <section class="card span2">
+      <h2>Members <small>every container with an address on this segment</small></h2>
+      <table class="t"><thead><tr><th>Node</th><th>Address</th><th>Kind</th><th>Deployed</th></tr></thead>
+        <tbody>{% for n in sg.members %}<tr><td class="mono">{{ nodelink('', n.name) }}</td><td class="mono small">{{ n.ip or '-' }}</td>
+          <td class="small">{{ n.kind }}{% if n.team %} <span class="team {{ n.team }}">{{ n.team }}</span>{% endif %}</td>
+          <td>{% if n.enabled %}<span class="pill ok">enabled</span>{% else %}<span class="pill off">not deployed</span>{% endif %}</td></tr>{% else %}<tr><td class="muted">Nothing is on this segment.</td></tr>{% endfor %}</tbody></table>
+    </section>
+    <section class="card span2">
+      <h2>Rules <small>allow rules that name this segment or one of its members</small></h2>
+      {{ nm.rules_table(sg.rules, "No allow rule names this segment or anything on it.") }}
+    </section>
+  </div>
+  {% endif %}
+</main>
+<footer class="foot">core-console {{ version }} · reads Core's state; never acts on systems</footer>
+<script src="/static/console.js"></script>
+{% endblock %}

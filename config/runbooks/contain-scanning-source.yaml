@@ -1,0 +1,20 @@
+# Runbook: contain a scanning source. Versioned in git (CORE_CONFIG_ROOT/runbooks).
+# The Remediation Proposer fills {src} from the incident. Every step that changes
+# something carries its undo; review-only steps are marked changes: false.
+id: contain-scanning-source
+title: Contain a scanning source
+applies_to: [scanning, reconnaissance, intrusion-attempt]
+summary: Make the firewall block explicit for the source and flag its host for review.
+steps:
+  - describe: Add an explicit, logged block for the source at the firewall
+    changes: true
+    run: "On core-fw: iptables -I FORWARD 1 -s {src} -j NFLOG --nflog-prefix CORE-BLOCK --nflog-group 1; iptables -I FORWARD 2 -s {src} -j DROP"
+    undo: "On core-fw: iptables -D FORWARD -s {src} -j DROP; iptables -D FORWARD -s {src} -j NFLOG --nflog-prefix CORE-BLOCK --nflog-group 1"
+  - describe: Review the host that owns {src}
+    changes: false
+    run: "Identify the host at {src} and check why it is probing the network. Decide whether to keep the block."
+    undo: "(review only; nothing to undo)"
+notes: >
+  Core already drops this traffic by default (no rule allows it). This runbook makes the
+  block explicit and logged as CORE-BLOCK, and flags the host for a person to review.
+  To make the block permanent, record it in core-manifest.yaml and redeploy.

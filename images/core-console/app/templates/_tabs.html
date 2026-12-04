@@ -1,0 +1,18 @@
+{% set waiting = prop.counts.proposed + prop.counts.approved %}
+{% set base = bl.pending + bl.drifting %}
+{% for group, tabs in [
+  ("Respond", [("proposals", "Proposals", waiting), ("incidents", "Incidents", 0), ("findings", "Findings", 0), ("baseline", "Baseline", base)]),
+  ("Network", [("containers", "Containers", 0), ("firewall", "Firewall", 0)]),
+  ("Records", [("audit", "Audit log", 0), ("history", "Deploy history", 0)]),
+  ("Project", [("open-items", "Open items", 0), ("next", "Coming next", 0)]),
+  ("Assistant", [("talk", "Talk to Core", 0)])] %}{# the Reviews link below is a page of its own #}
+<div class="tabgroup">
+  <div class="tabgroup-name">{{ group }}</div>
+  <div class="tabgroup-tabs">
+    {% for key, label, count in tabs %}
+    <a class="tab" href="#{{ key }}" data-tab-link="{{ key }}">{{ label }}{% if count %} <span class="pill warn">{{ count }}</span>{% endif %}</a>
+    {% endfor %}
+    {% if group == "Assistant" %}<a class="tab" href="/training" title="Every recommendation you have reviewed: what Core learns from">Reviews and training</a>{% endif %}
+  </div>
+</div>
+{% endfor %}

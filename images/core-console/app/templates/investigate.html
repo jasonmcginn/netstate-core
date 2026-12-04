@@ -1,0 +1,119 @@
+{% extends "base.html" %}
+{% import "_netmacros.html" as nm %}
+{% block title %}Investigation · Core Console{% endblock %}
+{% block body %}
+{% include "_top.html" %}
+{% macro steps(a) %}
+  <ol class="steps">{% for st in a.steps %}<li><div>{{ st.describe }}</div>
+    {% if st.run %}<div class="small muted">run</div><pre class="code">{{ st.run }}</pre>{% endif %}
+    {% if st.undo %}<div class="small muted">undo</div><pre class="code">{{ st.undo }}</pre>{% endif %}</li>{% endfor %}</ol>
+  <p class="small"><b>Effect:</b> {{ a.effect }}</p>
+{% endmacro %}
+<main class="wrap report-page">
+  <p class="crumbs"><a href="/log/firewall">&larr; Firewall log</a> · <a href="/fwline/{{ n }}">This line</a> · <a href="/training">All reviews</a></p>
+  {% if not rp %}<section class="card"><div class="notice warn">Line {{ n }} is not in the firewall log, so there is nothing to investigate.</div></section>{% else %}
+  {% set e = rp.rec %}
+  <section class="agent-head card">
+    <div class="agent-title"><h1>Investigation</h1>
+      <span class="pill {{ 'bad' if rp.level == 'high' else ('warn' if rp.level == 'medium' else 'ok') }}">{{ rp.level }} concern</span>
+      <span class="pill off">confidence: {{ rp.confidence }}</span>
+      {% if rp.valid %}<span class="pill ok">marked valid</span>{% endif %}
+    </div>
+    <p class="agent-role"><b>{{ rp.title }}.</b></p>
+    <p class="agent-role">{{ nodelink(e.src, e.src_name) }} &rarr; {{ nodelink(e.dst, e.dst_name) }} on {{ portlink(e.proto, e.port, (e.proto ~ ' ' ~ e.port)|trim) }},
+      <span class="pill {{ 'ok' if e.kind == 'allow' else 'bad' }}">{{ 'allowed' if e.kind == 'allow' else 'dropped' }}</span>
+      · seen {{ rp.seen.n }} time{{ '' if rp.seen.n == 1 else 's' }}{% if rp.seen.n > 1 %}, from <span class="mono">{{ rp.seen.first }}</span> to <span class="mono">{{ rp.seen.last }}</span>{% endif %}</p>
+    {% for l in rp.learned %}<div class="notice info">{{ l }}</div>{% endfor %}
+    <div class="agent-facts small muted"><span>Report generated <span class="mono">{{ rp.generated }}</span> · use your browser's Print to save it</span></div>
+  </section>
+
+  <div class="grid">
+    <section class="card span2">
+      <h2>Why Core thinks so <small>the reasons behind the assessment</small></h2>
+      <ul class="plain">{% for r in rp.reasons %}<li>{{ r }}</li>{% endfor %}</ul>
+    </section>
+
+    <section class="card">
+      <h2>What {{ 'dropped' if e.kind == 'drop' else 'allowed' }} it</h2>
+      {% if rp.rule %}<p>Allow rule {{ rp.rule.n }} covers this traffic.</p>{{ nm.rules_table([rp.rule], "") }}
+      {% elif e.kind == 'drop' %}<p>The firewall (<a class="node-link" href="/agent/core-fw">core-fw</a>) dropped it because <b>no allow rule names this path</b>. It is default-deny: traffic between segments passes only when a rule says so.</p>
+      {% else %}<p>No current rule covers it; the rules may have changed since it was logged.</p>{% endif %}
+      <p class="small muted">Dropped ports from this source on this destination: {% for p in rp.seen.dropped_ports %}{{ portlink(e.proto, p, p) }}{% if not loop.last %}, {% endif %}{% else %}none{% endfor %}</p>
+    </section>
+
+    <section class="card">
+      <h2>Where it was going</h2>
+      <p><b>{{ nodelink(e.dst, rp.dst.name) }}</b>{% if rp.dst.segment %} on <a class="node-link" href="/segment/{{ rp.dst.segment }}">{{ rp.dst.segment }}</a>{% endif %}: {{ rp.dst.what }}</p>
+      {% if rp.dst.listening is true %}<p><span class="pill ok">listening</span> Red sees {{ e.proto }} {{ e.port }} open there.</p>
+      {% elif rp.dst.listening is false %}<p><span class="pill off">nothing listening</span> Red does not see {{ e.proto }} {{ e.port }} open there.</p>{% endif %}
+      {% if rp.dst.baseline %}<p class="small muted">Open now: {{ rp.dst.baseline.observed|join(', ') or 'none' }} · accepted baseline: {{ (rp.dst.baseline.accepted|join(', ') or 'none') if rp.dst.baseline.accepted is not none else 'not set' }}</p>{% endif %}
+    </section>
+
+    <section class="card span2">
+      <h2>Who sent it <small>what this node is and what it normally does</small></h2>
+      <p><b>{{ nodelink(e.src, rp.src.name) }}</b>{% if rp.src.segment %} on <a class="node-link" href="/segment/{{ rp.src.segment }}">{{ rp.src.segment }}</a>{% endif %}{% if rp.src.known %} · {{ rp.src.title }}{% endif %}: {{ rp.src.what }}</p>
+      <div class="agent-cols">
+        <div>{% if rp.src.does %}<h3>What it is for</h3><ul class="plain">{% for x in rp.src.does[:4] %}<li>{{ x }}</li>{% endfor %}</ul>{% else %}<h3>What it is for</h3><p class="muted">Core has no description of this node.</p>{% endif %}</div>
+        <div><h3>What it normally does <small>its allowed traffic</small></h3>
+          {% if rp.src.usual %}<table class="t"><tbody>{% for u in rp.src.usual %}<tr><td class="mono small">{{ nodelink(u.dst, u.dst_name) }}</td><td class="mono small">{{ portlink(u.proto, u.port, (u.proto ~ ' ' ~ u.port)|trim) }}</td><td class="mono small num">{{ u.n }}</td></tr>{% endfor %}</tbody></table>
+          {% else %}<p class="muted">Nothing it has sent has ever been allowed.</p>{% endif %}
+          <p class="small muted">In all: {{ nm.counts(rp.src.allow, rp.src.drop, 'node=' ~ (e.src|urlencode) ~ '&dir=out') }} to {{ rp.src.dsts }} destination{{ '' if rp.src.dsts == 1 else 's' }}.</p></div>
+      </div>
+    </section>
+
+    <section class="card span2">
+      <h2>What was collected, and from whom <small>every source this report drew on</small></h2>
+      <table class="t"><thead><tr><th>From</th><th>What</th><th>Records</th><th></th></tr></thead>
+        <tbody>{% for c in rp.collected %}<tr><td class="mono">{% if c.agent in names %}<a class="agent-link" href="/agent/{{ c.agent }}">{{ c.agent }}</a>{% else %}{{ c.agent }}{% endif %}</td><td>{{ c.what }}</td><td class="mono small">{{ c.n }}</td><td><a class="more" href="{{ c.link }}">Open &rarr;</a></td></tr>{% endfor %}</tbody></table>
+      {% if rp.incidents %}<h3>Incidents about these nodes</h3><table class="t"><tbody>{% for x in rp.incidents %}<tr><td class="mono small"><a class="rec-link" href="/record/incidents/{{ x.hash }}">{{ x.time }}</a></td><td>{{ nm.sev(x.severity) }}</td><td><b>{{ x.category }}</b> · {{ x.summary }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+      {% if rp.findings %}<h3>Findings about these nodes</h3><table class="t"><tbody>{% for x in rp.findings %}<tr><td class="mono small"><a class="rec-link" href="/record/findings/{{ x.hash }}">{{ x.time }}</a></td><td>{{ nm.sev(x.severity) }}</td><td class="small">{{ x.category }}</td><td>{{ x.summary }}</td></tr>{% endfor %}</tbody></table>{% endif %}
+    </section>
+
+    <section class="card span2 recommend">
+      <h2>Recommended action <small>for you to review; Core runs nothing</small></h2>
+      <h3>{{ rp.primary.title }} {% if rp.primary.changes %}<span class="pill warn">changes Core</span>{% else %}<span class="pill ok">no change</span>{% endif %}</h3>
+      <p>{{ rp.primary.why }}</p>
+      {{ steps(rp.primary) }}
+      {% if rp.alternatives %}
+      <h3>Other options</h3>
+      {% for a in rp.alternatives %}<details class="rm-group"><summary><span class="rm-name">{{ a.title }}</span>{% if a.changes %}<span class="pill warn">changes Core</span>{% else %}<span class="pill ok">no change</span>{% endif %}</summary><p>{{ a.why }}</p>{{ steps(a) }}</details>{% endfor %}
+      {% endif %}
+    </section>
+
+    <section class="card span2" id="review">
+      <h2>Your review <small>recorded in the audit log and kept as a training example</small></h2>
+      {% if msg %}<div class="notice {{ 'info' if msg_ok else 'warn' }}">{{ msg }}</div>{% endif %}
+      <form method="post" action="/investigate/review" class="review-form">
+        <input type="hidden" name="line" value="{{ rp.line }}">
+        <label>Your notes <span class="muted small">always welcome: what you know that Core does not, and why you decided as you did. Core reads these the next time it sees this traffic.</span>
+          <textarea name="note" rows="3" maxlength="600" placeholder="For example: this is Red's scheduled test probing, expected every 30 seconds."></textarea></label>
+        <div class="review-row">
+          <label class="small">Applies to
+            <select name="scope">{% for k, v in rp.scopes.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></label>
+          {% if rp.alternatives %}<label class="small">If you deny, what would you do instead?
+            <select name="preferred"><option value="">(not sure)</option>{% for a in rp.alternatives %}<option value="{{ a.id }}">{{ a.title }}</option>{% endfor %}</select></label>{% endif %}
+        </div>
+        <div class="review-row">
+          <button class="btn approve" type="submit" name="decision" value="approved" data-busy="Recording...">Approve the recommendation</button>
+          <button class="btn reject" type="submit" name="decision" value="denied" data-busy="Recording...">Deny it</button>
+          <button class="btn valid" type="submit" name="decision" value="valid" data-busy="Recording..." title="You have looked at this traffic and it is fine: for example a test, or expected behaviour">Looked at: this is valid traffic</button>
+        </div>
+        <p class="small muted">Approving records that you agree; you still run any steps by hand. "Valid traffic" marks it as looked at and fine, and the firewall log shows that on every line it covers.</p>
+      </form>
+      <form method="post" action="/investigate/ask" class="review-row"><input type="hidden" name="line" value="{{ rp.line }}">
+        <button class="btn" type="submit" data-busy="Asking...">Ask Core to explain this report</button><span class="small muted">Sends these facts, and your earlier notes, to the local model in Talk to Core.</span></form>
+
+      {% if rp.prior %}
+      <h3>Earlier reviews of this traffic</h3>
+      <table class="t"><thead><tr><th>Time (UTC)</th><th>By</th><th>Decision</th><th>Covers</th><th>Note</th></tr></thead>
+        <tbody>{% for t in rp.prior %}<tr><td class="mono small">{{ t.time }}</td><td class="small">{{ t.user }}</td>
+          <td><span class="pill {{ 'ok' if t.decision in ('approved', 'valid') else 'bad' }}">{{ t.decision }}</span>{% if t.decision != 'valid' %} <span class="small muted">{{ t.recommended_title }}</span>{% endif %}</td>
+          <td class="small muted">{{ rp.scopes.get(t.scope, 'this exact traffic') }}</td><td class="small">{{ t.note }}</td></tr>{% endfor %}</tbody></table>
+      {% endif %}
+    </section>
+  </div>
+  {% endif %}
+</main>
+<footer class="foot">core-console {{ version }} · reads Core's state; never acts on systems</footer>
+<script src="/static/console.js"></script>
+{% endblock %}

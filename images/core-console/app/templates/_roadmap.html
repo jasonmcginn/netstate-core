@@ -1,0 +1,29 @@
+{% if rm.error %}<div class="notice warn">{{ rm.error }}</div>{% else %}
+<p class="rm-total">
+  <span class="pill ok">{{ rm.done }} done</span>
+  <span class="pill warn">{{ rm.open }} to do</span>
+  <span class="pill off">{{ rm.planned }} planned</span>
+  <span class="small muted">{{ rm.total }} items in {{ rm.groups|length }} areas · open an area to see its list</span>
+</p>
+{% for g in rm.groups %}
+<details class="rm-group">
+  <summary>
+    <span class="rm-name">{{ g.name }}</span>
+    <progress class="rm-bar" value="{{ g.done }}" max="{{ g.total }}" title="{{ g.pct }}% done">{{ g.pct }}%</progress>
+    <span class="rm-counts small">
+      <span class="pill ok">{{ g.done }} done</span>
+      {% if g.open %}<span class="pill warn">{{ g.open }} to do</span>{% endif %}
+      {% if g.planned %}<span class="pill off">{{ g.planned }} planned</span>{% endif %}
+    </span>
+  </summary>
+  {% for label, cls, items in [("To do", "warn", g.items_open), ("Planned", "off", g.items_planned), ("Done", "ok", g.items_done)] %}
+  {% if items %}
+  <h3 class="rm-status"><span class="pill {{ cls }}">{{ label }}</span></h3>
+  <ul class="rm-list rm-{{ cls }}">
+    {% for text in items %}<li>{{ text }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% endfor %}
+</details>
+{% endfor %}
+{% endif %}

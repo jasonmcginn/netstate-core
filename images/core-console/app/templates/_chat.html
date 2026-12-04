@@ -1,0 +1,56 @@
+<div class="chat-status">
+  {% if not chat.health.configured %}
+    <span class="pill off">no orchestrator set</span>
+    <span class="muted small">Set <code>orchestrator_container</code> in the manifest.</span>
+  {% elif not chat.health.up %}
+    <span class="pill bad">orchestrator down</span>
+    <span class="muted small">The engine isn't answering.</span>
+  {% else %}
+    <span class="pill {{ 'ok' if chat.health.ready else 'warn' }}">{{ chat.health.engine or 'engine' }}</span>
+    {% if chat.health.ready %}
+      <span class="muted small">model: {{ chat.health.model or 'ready' }}{% if chat.health.models and chat.health.models|length > 1 %} · {{ chat.health.models|length }} available{% endif %}{% if chat.health.gateway %} · hosted-model gateway {{ chat.health.gateway }}{% endif %}</span>
+    {% else %}
+      <span class="muted small">placeholder &middot; no model connected yet</span>
+    {% endif %}
+  {% endif %}
+</div>
+
+<details class="chat-menu">
+  <summary>Ask about&hellip;{% if topics.pending %} <span class="pill warn">{{ topics.pending }} pending</span>{% endif %}</summary>
+  <div class="chat-topics">
+    {% for group in topics.groups %}
+    <div class="chat-topic-head">{{ group.name }}</div>
+    {% for t in group.entries %}
+    <form method="post" action="/chat">
+      <input type="hidden" name="message" value="{{ t.message }}">
+      <button class="chat-topic" type="submit" data-busy="Asking..." {{ '' if chat.health.up else 'disabled' }}>
+        <span class="chat-topic-label">{{ t.label }}</span>
+        {% if t.note %}<span class="pill {{ t.level }}">{{ t.note }}</span>{% endif %}
+      </button>
+    </form>
+    {% endfor %}
+    {% endfor %}
+  </div>
+</details>
+
+<div class="chat-log" id="{{ cid|default('dock') }}-chat-log">
+  {% if not chat.messages %}
+    <div class="muted">Ask Core what is happening, or pick a pending action from <b>Ask about&hellip;</b> It reads Core's live state and never acts on anything.</div>
+  {% endif %}
+  {% for m in chat.messages %}
+  <div class="chat-msg {{ 'you' if m.role == 'you' else 'orch' }}">
+    <div class="chat-who">{{ 'You' if m.role == 'you' else (m.engine or 'orchestrator') }}<span class="muted small"> &middot; {{ m.time }}</span></div>
+    <div class="chat-text">{{ m.text }}</div>
+  </div>
+  {% endfor %}
+</div>
+
+<form class="chat-form" method="post" action="/chat">
+  {% if chat.health.models and chat.health.models|length > 1 %}
+  <select name="model" class="chat-model" aria-label="Which model answers" title="Which model answers. Hosted models are outside Core: what is sent to them is recorded, and addresses and host names are replaced with placeholders unless that backend says otherwise.">
+    {% for mdl in chat.health.models %}<option value="{{ mdl.name }}"{% if mdl.default %} selected{% endif %}>{{ mdl.name }}{{ ' (hosted)' if mdl.hosted else '' }}</option>{% endfor %}
+  </select>
+  {% endif %}
+  <input type="text" name="message" id="{{ cid|default('dock') }}-chat-input" placeholder="Ask Core something..." autocomplete="off" maxlength="2000" {{ '' if chat.health.up else 'disabled' }}>
+  <button class="btn" type="submit" data-busy="Sending..." {{ '' if chat.health.up else 'disabled' }}>Send</button>
+</form>

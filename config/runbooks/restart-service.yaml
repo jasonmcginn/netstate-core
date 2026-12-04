@@ -1,0 +1,27 @@
+# Runbook: bring back a service the Health Checker found down. Versioned in git
+# (CORE_CONFIG_ROOT/runbooks). The Remediation Proposer fills {host}, {ip} and
+# {service} from the incident. Every step that changes something carries its undo;
+# review-only steps are marked changes: false. Core never runs these: a person runs
+# an approved fix by hand on the host (Framework Spec 4.5).
+id: restart-service
+title: Restart a stopped service
+applies_to: [service-health]
+summary: Find out why {service} on {host} stopped, then start it and confirm it answers.
+steps:
+  - describe: Find out why {service} on {host} stopped
+    changes: false
+    run: "On {host} ({ip}): check the service and its recent logs, e.g. systemctl status <unit>; journalctl -u <unit> --no-pager -n 50. Note the cause before restarting, in case it stopped for a reason."
+    undo: "(review only; nothing to undo)"
+  - describe: Start {service} on {host} and confirm it is listening
+    changes: true
+    run: "On {host} ({ip}): sudo systemctl start <unit> (and sudo systemctl enable <unit> if it should survive a reboot). Confirm it is listening, e.g. ss -ltnp."
+    undo: "On {host} ({ip}): sudo systemctl stop <unit> (and sudo systemctl disable <unit> if you enabled it) to return {host} to the state before this change."
+  - describe: Confirm the Health Checker sees {service} recover
+    changes: false
+    run: "Wait for the Health Checker's next cycle (or watch the console) and confirm {service} on {host} shows as answering again."
+    undo: "(review only; nothing to undo)"
+notes: >
+  The Health Checker found {service} on {host} not answering over several checks. This
+  brings it back by hand; Core never touches a managed host. If it stopped for a
+  reason (it was taken down on purpose, or it is failing to start), the first step is
+  to understand that before restarting.

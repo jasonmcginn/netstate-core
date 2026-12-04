@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% import "_netmacros.html" as nm %}
+{% block title %}{% if pt %}{{ pt.proto }} {{ pt.port }}{% else %}Port{% endif %} · Core Console{% endblock %}
+{% block body %}
+{% include "_top.html" %}
+<main class="wrap">
+  <p class="crumbs"><a href="/">&larr; Dashboard</a> · <a href="/log/firewall">Firewall log</a></p>
+  {% if not pt %}<section class="card"><div class="notice warn">That is not a port.</div></section>{% else %}
+  <section class="agent-head card">
+    {% set pq = 'proto=' ~ pt.proto ~ '&port=' ~ pt.port %}
+    <div class="agent-title"><h1>Port {{ pt.port }} <span class="muted">{{ pt.proto }}</span></h1>{{ nm.counts(pt.allow, pt.drop, pq) }}</div>
+    <p class="agent-role">Every node that uses this port: who was reached on it, who connected to it, which rules allow it, and where Red has seen it open.</p>
+  </section>
+  <div class="grid">
+    <section class="card">
+      <h2>Reached on this port <small>destinations</small></h2>
+      <table class="t"><tbody>{% for x in pt.dsts %}<tr><td class="mono">{{ nodelink(x.ip, x.name) }}</td><td>{{ nm.counts(x.allow, x.drop, 'node=' ~ (x.ip|urlencode) ~ '&dir=in&proto=' ~ pt.proto ~ '&port=' ~ pt.port) }}</td><td class="mono small">{{ x.last }}</td></tr>{% else %}<tr><td class="muted">The firewall has logged no traffic to this port.</td></tr>{% endfor %}</tbody></table>
+    </section>
+    <section class="card">
+      <h2>Connected to this port <small>sources</small></h2>
+      <table class="t"><tbody>{% for x in pt.srcs %}<tr><td class="mono">{{ nodelink(x.ip, x.name) }}</td><td>{{ nm.counts(x.allow, x.drop, 'node=' ~ (x.ip|urlencode) ~ '&dir=out&proto=' ~ pt.proto ~ '&port=' ~ pt.port) }}</td><td class="mono small">{{ x.last }}</td></tr>{% else %}<tr><td class="muted">Nothing has tried this port.</td></tr>{% endfor %}</tbody></table>
+    </section>
+    <section class="card span2">
+      <h2>Open on <small>hosts where Red has seen this port, against their accepted baseline</small></h2>
+      {% if pt.open_on %}<table class="t"><tbody>{% for h in pt.open_on %}<tr><td class="mono">{{ nodelink(h.ip, h.name) }}</td><td><span class="pill {{ h.level }}">{{ h.state }}</span></td></tr>{% endfor %}</tbody></table>
+      {% else %}<div class="muted">{% if pt.proto == 'tcp' %}Red has not seen this port open on any managed host, and it is in no baseline.{% else %}Red probes TCP ports only.{% endif %}</div>{% endif %}
+    </section>
+    <section class="card span2">
+      <h2>Rules that allow it</h2>
+      {{ nm.rules_table(pt.rules, "No rule allows this port: the firewall drops it everywhere.") }}
+    </section>
+    <section class="card span2">
+      <h2>Traffic on this port <small>newest first</small></h2>
+      {{ nm.lines_table(pt.lines, pt.line_total) }}
+    </section>
+  </div>
+  {% endif %}
+</main>
+<footer class="foot">core-console {{ version }} · reads Core's state; never acts on systems</footer>
+<script src="/static/console.js"></script>
+{% endblock %}

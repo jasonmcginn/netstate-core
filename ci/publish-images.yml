@@ -1,0 +1,91 @@
+# Builds every Core image (one per folder under images/ that has a Dockerfile)
+# and publishes it to GitHub Container Registry:
+#   ghcr.io/<owner>/<repo>/<image>:<tag>
+#
+#   push to main   -> :edge
+#   tag v1.2.3     -> :1.2.3 and :latest
+#   pull request   -> build only (nothing is pushed)
+#
+# The build context is the repository root, the same as Deploy-Core.ps1 uses,
+# because the Dockerfiles COPY from images/<name>/ and images/shared/.
+name: Publish images
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - 'images/**'
+      - '.github/workflows/publish-images.yml'
+  pull_request:
+    paths:
+      - 'images/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  BASE_IMAGE: debian:trixie-slim
+
+jobs:
+  list:
+    name: Find images
+    runs-on: ubuntu-latest
+    outputs:
+      images: ${{ steps.find.outputs.images }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: find
+        run: |
+          images=$(for f in images/*/Dockerfile; do basename "$(dirname "$f")"; done | jq -R . | jq -cs .)
+          echo "images=$images" >> "$GITHUB_OUTPUT"
+          echo "Found: $images"
+
+  build:
+    name: ${{ matrix.image }}
+    needs: list
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ${{ fromJson(needs.list.outputs.images) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Registry path (lower case)
+        id: repo
+        run: echo "path=ghcr.io/${GITHUB_REPOSITORY,,}/${{ matrix.image }}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Sign in to GHCR
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tags and labels
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.repo.outputs.path }}
+          tags: |
+            type=raw,value=edge,enable=${{ github.ref == 'refs/heads/main' }}
+            type=semver,pattern={{version}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+
+      - name: Build${{ github.event_name != 'pull_request' && ' and push' || '' }}
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: images/${{ matrix.image }}/Dockerfile
+          build-args: BASE=${{ env.BASE_IMAGE }}
+          push: ${{ github.event_name != 'pull_request' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}

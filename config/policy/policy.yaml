@@ -1,0 +1,18 @@
+# Policy the Policy Checker (agt-white-policy) enforces on a proposal before it can
+# be approved. Read-only config in git. Keep it small to start.
+#
+# A proposal may be approved only if ALL of these hold.
+
+# Every step that changes something must carry a real undo (not blank, not a comment).
+require_reversible: true
+
+# Only proposals built from an approved runbook may be approved. Add a runbook id
+# here once its steps have been reviewed and trusted.
+approved_runbooks:
+  - contain-scanning-source
+  - close-exposed-port
+  - restart-service
+
+# A proposal must actually do something (have at least one changing step), or there
+# is nothing to approve.
+require_action: true

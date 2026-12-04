@@ -1,0 +1,34 @@
+{% if not st.manifest_found %}<div class="notice bad">Manifest not found at /core/manifest.yaml.</div>{% endif %}
+{% if st.summary.error %}<div class="notice warn">{{ st.summary.error }}. Showing the manifest only.</div>{% endif %}
+<div class="segments">
+  {% for s in st.segments %}
+  <span class="seg {{ s.role }}"><a class="node-link" href="/segment/{{ s.name }}"><b>{{ s.name }}</b></a> {{ s.subnet }} <em>{{ s.role }}{% if s.internet %}, internet{% endif %}</em></span>
+  {% endfor %}
+</div>
+<table class="t status">
+  <colgroup><col class="c-name"><col class="c-state"><col class="c-addr"><col class="c-mem"><col></colgroup>
+  {% for g in st.groups %}
+  <tbody>
+  <tr class="grp"><th colspan="5">{{ g.name }}</th></tr>
+  {% for r in g.rows %}
+  <tr class="{{ 'dim' if not r.enabled }}">
+    <td class="name"><a class="agent-link" href="/agent/{{ r.name }}" title="About {{ r.name }}: what it does, its history and settings">{{ r.name }}</a>{% if r.team %} <span class="team {{ r.team }}">{{ r.team }}</span>{% endif %}</td>
+    <td><span class="pill {{ r.level }}">{{ r.state }}</span></td>
+    <td class="mono">{% for a in r.addresses %}{% if a.ip %}<a class="node-link" href="/node/{{ a.ip }}" title="Network view: what it is connected to">{{ a.ip }}</a>{% else %}{{ a.net }}{% endif %}{% if not loop.last %}<br>{% endif %}{% endfor %}</td>
+    <td class="mono small">{{ r.memory }}</td>
+    <td class="small muted">{{ r.detail }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+  {% endfor %}
+</table>
+{% if st.extras %}
+<table class="t">
+  <thead><tr><th colspan="3">Running, but not in the manifest</th></tr></thead>
+  <tbody>
+  {% for e in st.extras %}
+  <tr><td class="name">{{ e.name }}</td><td><span class="pill warn">{{ e.state }}</span></td><td class="small muted">{{ e.status }} · {{ e.image }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endif %}

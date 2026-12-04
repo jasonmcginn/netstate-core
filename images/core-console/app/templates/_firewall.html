@@ -1,0 +1,31 @@
+<div class="fw">
+  <div>
+    <h3>Allowed <small>everything else is dropped</small></h3>
+    <table class="t">
+      <thead><tr><th>From</th><th>To</th><th>What</th><th>Why</th></tr></thead>
+      <tbody>
+      {% for r in fw.rules %}
+      <tr><td class="mono">{{ endlink(r.from) }}</td><td class="mono">{{ endlink(r.to) }}</td><td class="mono">{% if r.ports %}{% for p in r.ports.split(', ') %}{{ portlink(r.protocol, p) }}{% if not loop.last %}, {% endif %}{% endfor %}{% else %}{{ r.protocol }}{% endif %}</td><td class="small muted">{{ r.why }}</td></tr>
+      {% else %}<tr><td colspan="4" class="muted">No allow rules: nothing crosses {{ fw.fw }}.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div>
+    <h3>Recent traffic <small>newest first</small></h3>
+    {% if not fw.found %}<div class="notice warn">No firewall log yet at {{ fw.path }}.</div>{% endif %}
+    <table class="t log">
+      <thead><tr><th>Time (UTC)</th><th></th><th>From</th><th>To</th><th>What</th></tr></thead>
+      <tbody>
+      {% for e in fw.events %}
+      <tr>
+        <td class="mono small">{{ e.time }}</td>
+        <td><span class="pill {{ 'ok' if e.kind == 'allow' else 'bad' }}">{{ e.kind }}</span></td>
+        <td class="mono">{{ nodelink(e.src, e.src_name) }}</td>
+        <td class="mono">{{ nodelink(e.dst, e.dst_name) }}</td>
+        <td class="mono">{{ portlink(e.proto, e.port, (e.proto ~ ' ' ~ e.port)|trim) }}{% if e.tag == 'CORE-DROP-IN' %} <span class="muted small">to fw</span>{% endif %}</td>
+      </tr>
+      {% else %}<tr><td colspan="5" class="muted">Nothing logged yet.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
