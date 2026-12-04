@@ -1,10 +1,40 @@
 ---
 title: Open Items
 visibility: public
-updated: 2026-10-30
+updated: 2026-12-04
 ---
 
 # Open Items
+
+## Next design session: the person always has an action (from the clean VM test, 2026-12-04)
+
+Start here next time. Jason ran Core on a fresh Windows VM from the public repo and found three places
+where the console shows something and gives the person nothing to do about it. One principle covers all
+three: **the person should always have an action available.**
+
+- [ ] **Baseline: more than "Accept".** Next to "Accept baseline", let the person flag a port that looks
+  wrong and send it into the loop as a finding (Blue rates it, Yellow proposes a fix), then accept the rest.
+- [ ] **Incidents: a list you can act on.** Click Incidents for the list, click into one, and take actions
+  from there (acknowledge, add a note, investigate, ask for a proposal). Today a medium incident is recorded
+  and nothing can be done to it: Triage routes only high incidents to Yellow (`correlate.py`).
+- [ ] **Run on approval.** A "run it for me" option on a proposal that is approved and passed the policy
+  check (Decisions, 2026-12-04: the person still decides, nothing runs without approval). Needs: a runner
+  container that is off by default and is the only part of Core allowed to act; exact commands in the
+  runbooks (today's steps are written for a person); a console button; an audit entry for every run; new
+  tests so "nothing acts without approval" stays proven.
+- [ ] **A reset action.** `-Action Reset` that does the README's "start over with clean data" steps with a
+  confirmation.
+- [ ] **Live progress for the model image.** Stream Docker's build output so the model download shows a
+  percentage. The build step now shows a progress bar across images, step numbers and timings only.
+- [ ] **One home for the manifest version.** `Test-CoreNetwork.ps1` was pinned to version 9 while the
+  manifest moved to 16. Read the expected version from one shared place.
+- [ ] **`Init` checks Docker's memory** and offers to leave the model off when there is not enough
+  (12.3 GB needed: 8.3 GB of containers plus the 4 GB reserve). No documented way to turn the model off yet.
+- [ ] **Docs refresh.** `scripts/Deploy-Core.md` still describes manifest version 9.
+- [ ] **Scan test on the site.** A 6-port, 11-host scan rates medium and gets no proposal. The page's
+  alert test 2 needs a larger scan (20+ hosts or 50+ ports) and a line on medium versus high.
+
+## Earlier items
 
 - [x] New project, or the next stage? **New, private project** based on agent-workflow (Jason, 2026-10-25)
 - [ ] Agent roster and autonomy levels: may allow agents to act (Core wins over agent-lab). Discuss once the framework is complete
